@@ -54,7 +54,8 @@ export function ObserveStatusCard({ state }: ObserveStatusCardProps) {
   const gradientFillPct = Math.min(filledPct, goalPct)
   const overGoalFillPct = Math.max(0, filledPct - goalPct)
   // FUNDED and LEFT measure progress toward the goal; FUNDED can pass 100% and LEFT is hidden once
-  // the goal is met. The goal and the contract's minimum are their own stats beside them.
+  // the goal is met. The goal and the contract's minimum are their own stats beside them; MIN is
+  // hidden when it equals the goal so the same figure isn't shown twice.
   const fundedTowardGoal = FUNDING_GOAL > 0n ? Number((state.totalCommitted * 100n) / FUNDING_GOAL) : 0
   const leftToGoal = state.totalCommitted >= FUNDING_GOAL ? 0n : FUNDING_GOAL - state.totalCommitted
 
@@ -106,10 +107,12 @@ export function ObserveStatusCard({ state }: ObserveStatusCardProps) {
                 <span className={styles.statValue}>{formatUsdc(FUNDING_GOAL)}</span>
                 <span className={styles.statKey}>GOAL</span>
               </span>
-              <span className={styles.stat}>
-                <span className={styles.statValue}>{formatUsdc(MIN_SALE)}</span>
-                <span className={styles.statKey}>MIN</span>
-              </span>
+              {MIN_SALE !== FUNDING_GOAL && (
+                <span className={styles.stat}>
+                  <span className={styles.statValue}>{formatUsdc(MIN_SALE)}</span>
+                  <span className={styles.statKey}>MIN</span>
+                </span>
+              )}
             </div>
           </div>
         </div>

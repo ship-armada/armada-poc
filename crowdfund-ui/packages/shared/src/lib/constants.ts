@@ -123,7 +123,7 @@ export const CONSTANTS_BY_PROFILE: Record<CrowdfundProfile, CrowdfundConstants> 
     BASE_SALE: 1_800_000n * 10n ** 6n,
     MAX_SALE: 1_800_000n * 10n ** 6n, // equal to BASE_SALE: no elastic expansion
     MIN_SALE: 250_000n * 10n ** 6n,
-    FUNDING_GOAL: 750_000n * 10n ** 6n, // shown as 100% funded; the $250K minimum stays internal
+    FUNDING_GOAL: 250_000n * 10n ** 6n, // the minimum, shown as 100% funded
     ELASTIC_TRIGGER: 1_800_000n * 10n ** 6n,
     ARM_PRICE: 1_000_000n,
     MAX_SEEDS: 500,

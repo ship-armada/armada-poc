@@ -70,14 +70,14 @@ describe('ObserveStatusCard per-hop Fill', () => {
 })
 
 describe('ObserveStatusCard progress and sale size', () => {
-  // WHY: FUNDED and LEFT measure progress toward the funding goal (on the mainnet profile the goal
-  // is its $1M minimum), with the goal and minimum as their own stats.
-  it('measures FUNDED and LEFT against the goal and shows the goal and minimum as stats', () => {
+  // WHY: FUNDED and LEFT measure progress toward the funding goal, shown as its own stat. On the
+  // mainnet profile the goal is its $1M minimum, so a separate MIN stat would repeat the same figure.
+  it('measures FUNDED and LEFT against the goal and shows the goal without a duplicate minimum', () => {
     render(<ObserveStatusCard state={makeState([450_000, 0, 0])} />)
     expect(screen.getByText('FUNDED').parentElement?.textContent).toBe('45%FUNDED')
     expect(screen.getByText('LEFT').parentElement?.textContent).toBe('$550,000LEFT')
     expect(screen.getByText('GOAL').parentElement?.textContent).toBe('$1,000,000GOAL')
-    expect(screen.getByText('MIN').parentElement?.textContent).toBe('$1,000,000MIN')
+    expect(screen.queryByText('MIN')).toBeNull()
   })
 
   // WHY: commitments can run past the goal, so FUNDED passes 100% and LEFT is hidden.

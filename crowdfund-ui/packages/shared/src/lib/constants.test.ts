@@ -26,7 +26,7 @@ describe('relaunch profile', () => {
     expect(c.MAX_SALE).toBe(1_800_000n * USDC)
     expect(c.ELASTIC_TRIGGER).toBe(1_800_000n * USDC)
     expect(c.MIN_SALE).toBe(250_000n * USDC)
-    expect(c.FUNDING_GOAL).toBe(750_000n * USDC)
+    expect(c.FUNDING_GOAL).toBe(250_000n * USDC)
     expect(c.ARM_PRICE).toBe(1_000_000n)
     expect(c.MAX_SEEDS).toBe(500)
     expect(c.LAUNCH_TEAM_HOP1_BUDGET).toBe(1)

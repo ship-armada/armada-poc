@@ -80,14 +80,14 @@ describe('ObserveStatusCard on the relaunch profile', () => {
     expect(known[known.length - 1]).toBe('101%') // $1.8M of $1.79M: pro-rated
   })
 
-  // WHY: the relaunch presents a $750K goal as "100% funded" on a bar that runs to the $1.8M
-  // maximum; the $250K minimum stays visible here as a detail stat only.
-  it('measures progress toward the $750K goal and lists the goal and minimum', () => {
-    render(<ObserveStatusCard state={makeState([300_000, 0, 150_000])} />)
+  // WHY: the relaunch presents its $250K minimum as the "100% funded" goal on a bar that runs to the
+  // $1.8M maximum. The goal is the minimum, so a separate MIN stat would repeat the same figure.
+  it('measures progress toward the $250K goal and lists the goal without a duplicate minimum', () => {
+    render(<ObserveStatusCard state={makeState([100_000, 0, 50_000])} />)
     expect(screen.getByText('FUNDED').parentElement?.textContent).toBe('60%FUNDED')
-    expect(screen.getByText('LEFT').parentElement?.textContent).toBe('$300,000LEFT')
-    expect(screen.getByText('GOAL').parentElement?.textContent).toBe('$750,000GOAL')
-    expect(screen.getByText('MIN').parentElement?.textContent).toBe('$250,000MIN')
+    expect(screen.getByText('LEFT').parentElement?.textContent).toBe('$100,000LEFT')
+    expect(screen.getByText('GOAL').parentElement?.textContent).toBe('$250,000GOAL')
+    expect(screen.queryByText('MIN')).toBeNull()
   })
 
   // WHY: with no elastic expansion the sale size is always the $1.8M maximum, already shown as

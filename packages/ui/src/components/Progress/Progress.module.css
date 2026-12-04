@@ -76,6 +76,24 @@
   align-items: center;
 }
 
+/* Countdown tooltip text as a visible line, for touch screens that can't hover.
+ * Not in the mockup: hidden by default and shown only under `hover: none`, so
+ * hover-capable screens keep the mockup layout and use the tooltip. */
+.timeDetail {
+  display: none;
+  margin: 0;
+  font-family: "Geist", sans-serif;
+  font-size: calc(var(--primitives-fontSize-sm) * 1px);
+  font-weight: 500;
+  color: var(--semantic-color-text-muted);
+}
+
+@media (hover: none) {
+  .timeDetail {
+    display: block;
+  }
+}
+
 /* Live HH:MM:SS under 48h — tabular figures so the tag width doesn't jump. */
 .timeCounter {
   font-variant-numeric: tabular-nums;
@@ -222,6 +240,19 @@
   align-items: baseline;
 }
 
+/* Pinned under the threshold line — $ value aligns with vertical marker above.
+ * The mockup's MIN FUND label, restored for the minimum (see Progress.tsx). */
+.labelMinimum {
+  position: absolute;
+  white-space: nowrap;
+}
+
+/* The target's label, at the bar's end. Not in the mockup (see Progress.tsx). */
+.labelTarget {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
 .stat {
   display: flex;
   align-items: baseline;
@@ -245,8 +276,8 @@
 }
 
 /* Laptop / narrow-column responsive — caps the Progress card at 480px and
- * tightens the labels row so the left labels (FUNDED %, LEFT $X) don't
- * overlap the goal marker (threshold line) when the host column is below ~1366px wide.
+ * tightens the labels row so the left stat (N% OF TARGET) doesn't overlap the
+ * minimum's label at its marker (threshold line) when the host column is below ~1366px wide.
  * Ported from the armada-crowdfund mockup (commit 214b972). */
 @media (max-width: 1440px) {
   .card {
@@ -318,6 +349,11 @@
     flex-direction: column;
     align-items: flex-start;
     gap: var(--primitives-spacing-1);
+  }
+
+  /* Stacked value-over-key, so right-align the target's label to the bar's end. */
+  .labelTarget {
+    align-items: flex-end;
   }
 
   .statKey {

@@ -144,16 +144,20 @@ export function endsAtToRemainingSeconds(endsAt: number | Date, nowMs = Date.now
   return Math.max(0, Math.floor((endMs - nowMs) / 1000))
 }
 
-/** "May 28, 2:42 PM" (local) from a unix timestamp (seconds) — no year, so the
- *  tooltip stays on one line. Returns '' at or before 0. Internal helper for
- *  {@link formatTimeLeftDetail}. */
-function formatEndDateTime(unixSeconds: number): string {
+/** "May 28, 2:42 PM EDT" from a unix timestamp (seconds), in the viewer's own
+ *  timezone unless `timeZone` (an IANA name such as "Europe/Berlin") is given.
+ *  The zone is always printed so a local time can't be mistaken for UTC; en-US
+ *  names only US zones and UTC/GMT, so elsewhere it is an offset ("GMT+1",
+ *  "GMT+5:30"). No year, so tooltips stay on one line. Returns '' at or before 0. */
+export function formatLocalDateTime(unixSeconds: number, timeZone?: string): string {
   if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return ''
   return new Date(unixSeconds * 1000).toLocaleString('en-US', {
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    timeZoneName: 'short',
+    ...(timeZone ? { timeZone } : {}),
   })
 }
 
@@ -167,7 +171,7 @@ export function formatUtcDateTime(unixSeconds: number): string {
 
 /**
  * Hover-tooltip detail for a crowdfund countdown: the local end timestamp, e.g.
- * "Ends Jun 14, 2:42 PM" (no year, fits on one line). Shared by the stats banner
+ * "Ends Jun 14, 2:42 PM EDT" (no year, fits on one line). Shared by the stats banner
  * and the hero progress tag so both tooltips read identically. `seconds` is the
  * remaining duration — used only to suppress the tooltip once the deadline has
  * passed; `windowEndUnix` is the absolute deadline (unix seconds). Returns '' at
@@ -175,17 +179,17 @@ export function formatUtcDateTime(unixSeconds: number): string {
  */
 export function formatTimeLeftDetail(seconds: number, windowEndUnix: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return ''
-  const end = formatEndDateTime(windowEndUnix)
+  const end = formatLocalDateTime(windowEndUnix)
   return end ? `Ends ${end}` : ''
 }
 
 /**
  * Hover-tooltip detail for the pre-open countdown: the local opening timestamp,
- * e.g. "Opens Oct 14, 6:00 PM" (no year, fits on one line). `windowStartUnix`
+ * e.g. "Opens Oct 14, 6:00 PM EDT" (no year, fits on one line). `windowStartUnix`
  * is the absolute opening time (unix seconds). Returns '' when unknown.
  */
 export function formatOpensAtDetail(windowStartUnix: number): string {
-  const start = formatEndDateTime(windowStartUnix)
+  const start = formatLocalDateTime(windowStartUnix)
   return start ? `Opens ${start}` : ''
 }
 

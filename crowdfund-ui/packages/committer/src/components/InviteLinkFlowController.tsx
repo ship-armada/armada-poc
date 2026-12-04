@@ -21,6 +21,7 @@ import {
   CROWDFUND_ABI_FRAGMENTS,
   ERC20_ABI_FRAGMENTS,
   createProvider,
+  formatLocalDateTime,
   formatUsdc,
   formatUsdcPlain,
   hopLabel,
@@ -79,12 +80,7 @@ const STEP_TRANSITION_MS = 240
 // date when the deadline hasn't loaded — the screen's own default is demo copy.
 function formatWindowCloses(windowEndUnix: number): string {
   if (!windowEndUnix || windowEndUnix <= 0) return '—'
-  return new Date(windowEndUnix * 1000).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
+  return formatLocalDateTime(windowEndUnix)
 }
 
 export interface InviteLinkFlowControllerProps {

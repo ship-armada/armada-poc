@@ -80,14 +80,40 @@ describe('ObserveStatusCard on the relaunch profile', () => {
     expect(known[known.length - 1]).toBe('101%') // $1.8M of $1.79M: pro-rated
   })
 
-  // WHY: the relaunch presents its $250K minimum as the "100% funded" goal on a bar that runs to the
-  // $1.8M maximum. The goal is the minimum, so a separate MIN stat would repeat the same figure.
-  it('measures progress toward the $250K goal and lists the goal without a duplicate minimum', () => {
+  // WHY: the relaunch reports progress toward the team's $750K target on a bar that runs to it, laid
+  // out like the hero Progress card: the percent on the left, the contract's $250K minimum (the
+  // refund threshold) labelled at its tick, and the target at the bar's end.
+  it('measures progress toward the $750K target and labels the minimum and the target', () => {
     render(<ObserveStatusCard state={makeState([100_000, 0, 50_000])} />)
-    expect(screen.getByText('FUNDED').parentElement?.textContent).toBe('60%FUNDED')
-    expect(screen.getByText('LEFT').parentElement?.textContent).toBe('$100,000LEFT')
-    expect(screen.getByText('GOAL').parentElement?.textContent).toBe('$250,000GOAL')
-    expect(screen.queryByText('MIN')).toBeNull()
+    const percent = screen.getByText('OF TARGET').parentElement as HTMLElement
+    const minimum = screen.getByText('MIN').parentElement as HTMLElement
+    const target = screen.getByText('TARGET').parentElement as HTMLElement
+    expect(percent.textContent).toBe('20%OF TARGET')
+    expect(minimum.textContent).toBe('$250KMIN')
+    expect(target.textContent).toBe('$750KTARGET')
+    expect(screen.queryByText(/FUNDED|LEFT|GOAL/)).toBeNull()
+    // Left to right: percent, minimum, target.
+    const order = [...(percent.closest('[class*="barLabels"]')?.querySelectorAll('[class*="stat"]') ?? [])]
+      .map((el) => el.textContent)
+      .filter((t) => t === percent.textContent || t === minimum.textContent || t === target.textContent)
+    expect(order).toEqual(['20%OF TARGET', '$250KMIN', '$750KTARGET'])
+  })
+
+  // WHY: the minimum's label names the tick, so it starts at the minimum's point on the bar.
+  it('places the minimum label at the minimum on the bar', () => {
+    render(<ObserveStatusCard state={makeState([100_000, 0, 50_000])} />)
+    const minimum = screen.getByText('MIN').parentElement as HTMLElement
+    expect(parseFloat(minimum.style.left)).toBeCloseTo(100 / 3)
+  })
+
+  // WHY: the bar runs to the target, matching the hero Progress card: $150K of $750K fills a fifth.
+  it('fills the bar in proportion to the target', () => {
+    const { container } = render(<ObserveStatusCard state={makeState([100_000, 0, 50_000])} />)
+    const bar = container.querySelector('[class*="barTrack"]')
+    const widths = [...(bar?.querySelectorAll<HTMLElement>('[style*="width"]') ?? [])].map((el) =>
+      parseFloat(el.style.width),
+    )
+    expect(widths.reduce((sum, w) => sum + w, 0)).toBeCloseTo(20)
   })
 
   // WHY: with no elastic expansion the sale size is always the $1.8M maximum, already shown as

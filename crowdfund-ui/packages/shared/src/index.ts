@@ -36,6 +36,7 @@ export {
   formatTimeLeftDetail,
   formatOpensAtDetail,
   formatUtcDateTime,
+  formatLocalDateTime,
   hopLabel,
   hopTagLabel,
   tierWord,

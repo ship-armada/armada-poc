@@ -28,6 +28,7 @@ import {
   type Step4Transaction,
   CROWDFUND_ABI_FRAGMENTS,
   ERC20_ABI_FRAGMENTS,
+  formatLocalDateTime,
   formatUsdc,
   formatUsdcPlain,
   estimateUserArmAllocation,
@@ -152,12 +153,7 @@ const EMPTY_AMOUNTS: AmountsByHop = { 0: 0, 1: 0, 2: 0 }
 // date when the deadline hasn't loaded — the screen's own default is demo copy.
 function formatWindowCloses(windowEndUnix: number | undefined): string {
   if (!windowEndUnix || windowEndUnix <= 0) return '—'
-  return new Date(windowEndUnix * 1000).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
+  return formatLocalDateTime(windowEndUnix)
 }
 
 export function ParticipateFlowV2({

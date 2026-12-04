@@ -223,6 +223,15 @@ export function Progress({
               ))}
             <Tag label={participants} />
           </div>
+          {/* Deviation from the mockup port: the tooltip text repeated as a line under
+              the tags, shown only on touch screens (CSS `hover: none`), which can't
+              hover to open the tooltip. Hidden wherever hover works, so the card's
+              desktop layout is unchanged. */}
+          {timeLeftLabel != null && daysLeftTooltip ? (
+            <p className={styles.timeDetail} data-testid="progress-time-detail">
+              {daysLeftTooltip}
+            </p>
+          ) : null}
         </div>
       )}
 

@@ -76,6 +76,24 @@
   align-items: center;
 }
 
+/* Countdown tooltip text as a visible line, for touch screens that can't hover.
+ * Not in the mockup: hidden by default and shown only under `hover: none`, so
+ * hover-capable screens keep the mockup layout and use the tooltip. */
+.timeDetail {
+  display: none;
+  margin: 0;
+  font-family: "Geist", sans-serif;
+  font-size: calc(var(--primitives-fontSize-sm) * 1px);
+  font-weight: 500;
+  color: var(--semantic-color-text-muted);
+}
+
+@media (hover: none) {
+  .timeDetail {
+    display: block;
+  }
+}
+
 /* Live HH:MM:SS under 48h — tabular figures so the tag width doesn't jump. */
 .timeCounter {
   font-variant-numeric: tabular-nums;

@@ -15,6 +15,7 @@ import {
   formatOpensAtDetail,
   formatOpensCountdown,
   formatUtcDateTime,
+  formatLocalDateTime,
   hopLabel,
   hopTagLabel,
   multiTierTagLabel,
@@ -209,6 +210,31 @@ describe('formatTimeLeft', () => {
   })
 })
 
+// Trailing timezone as en-US prints it after AM/PM: a name ("EST", "UTC") or a GMT
+// offset ("GMT+5:30"). Anchored on AM/PM so the meridiem itself can't satisfy it.
+const LOCAL_ZONE_SUFFIX = /[AP]M (?:[A-Z]{2,5}|GMT[+-]\d{1,2}(?::\d{2})?)$/
+
+describe('formatLocalDateTime', () => {
+  const DEC_8_1600_UTC = Date.UTC(2026, 11, 8, 16, 0) / 1000
+
+  it('names the timezone for US zones', () => {
+    expect(formatLocalDateTime(DEC_8_1600_UTC, 'America/New_York')).toBe('Dec 8, 11:00 AM EST')
+  })
+
+  it('falls back to a GMT offset for zones en-US has no name for', () => {
+    expect(formatLocalDateTime(DEC_8_1600_UTC, 'Europe/Berlin')).toBe('Dec 8, 5:00 PM GMT+1')
+    expect(formatLocalDateTime(DEC_8_1600_UTC, 'Asia/Kolkata')).toBe('Dec 8, 9:30 PM GMT+5:30')
+  })
+
+  it('uses the viewer\'s own timezone by default', () => {
+    expect(formatLocalDateTime(DEC_8_1600_UTC)).toMatch(LOCAL_ZONE_SUFFIX)
+  })
+
+  it('returns empty when the timestamp is unknown', () => {
+    expect(formatLocalDateTime(0)).toBe('')
+  })
+})
+
 describe('formatTimeLeftDetail', () => {
   it('returns empty string at or past the deadline', () => {
     expect(formatTimeLeftDetail(0, 1_700_000_000)).toBe('')
@@ -224,6 +250,11 @@ describe('formatTimeLeftDetail', () => {
     expect(detail).not.toContain('\n')
   })
 
+  // WHY: users can't tell a local time from a UTC one unless the zone is spelled out.
+  it('ends with the viewer\'s timezone', () => {
+    expect(formatTimeLeftDetail(2 * 86400, 1_700_000_000)).toMatch(LOCAL_ZONE_SUFFIX)
+  })
+
   it('returns empty when the deadline is unknown', () => {
     expect(formatTimeLeftDetail(22 * 60, 0)).toBe('')
   })
@@ -235,6 +266,10 @@ describe('formatOpensAtDetail', () => {
     expect(detail.startsWith('Opens ')).toBe(true)
     expect(detail).not.toMatch(/\b\d{4}\b/)
     expect(detail).not.toContain('\n')
+  })
+
+  it('ends with the viewer\'s timezone', () => {
+    expect(formatOpensAtDetail(1_700_000_000)).toMatch(LOCAL_ZONE_SUFFIX)
   })
 
   it('returns empty when the opening time is unknown', () => {

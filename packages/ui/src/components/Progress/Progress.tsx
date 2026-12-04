@@ -52,9 +52,10 @@ export interface ProgressProps {
   title?: string
   totalCommitted?: string
   committedAmount?: number // raw number e.g. 857000
-  /** The "100% funded" point: the tick on the bar, and what FUNDED / LEFT measure toward. */
-  goalAmount?: number // e.g. 750000
-  maxAmount?: number // full bar scale e.g. 1800000
+  /** The funding target: the full bar scale, and what "% OF TARGET" measures toward. */
+  targetAmount?: number // e.g. 750000
+  /** The sale's minimum: the tick on the bar, labelled MIN when below the target. */
+  minimumAmount?: number // e.g. 250000
   /** Countdown tag text (e.g. "3 DAYS LEFT"). Pass `null` to suppress.
    *  Ignored when `endsAt` is set. */
   daysLeft?: string | null
@@ -122,8 +123,8 @@ export function Progress({
   title = 'Armada Crowdfund',
   totalCommitted,
   committedAmount = 857000,
-  goalAmount = 1200000,
-  maxAmount = 1800000,
+  targetAmount = 1800000,
+  minimumAmount = 1200000,
   daysLeft = '3 DAYS LEFT',
   daysLeftTooltip,
   endsAt = null,
@@ -148,15 +149,16 @@ export function Progress({
     remainingForMode > 0 &&
     remainingForMode < TIME_LEFT_COUNTER_THRESHOLD_S
 
-  const filledPct = Math.max(0, Math.min(100, (committedAmount / maxAmount) * 100))
-  const goalPct = (goalAmount / maxAmount) * 100
-
-  // FUNDED and LEFT measure progress toward the goal (the tick). FUNDED is not capped at 100%:
-  // commitments can run past the goal up to the bar's maximum. LEFT is hidden once the goal is
-  // met. Deviation from the mockup port, which capped FUNDED at 100% and always showed LEFT.
-  const fundedTowardGoal = Math.max(0, Math.round((committedAmount / goalAmount) * 100))
-  const leftToGoalAmount = Math.max(0, goalAmount - committedAmount)
-  const leftToGoal = formatShortDollars(leftToGoalAmount)
+  // Deviation from the mockup port, whose bar ran to the sale maximum with FUNDED / LEFT stats
+  // toward a minimum: the bar runs from $0 to the target, with the tick at the minimum, and the
+  // stat is the percent of the target. The percent is not capped at 100%: commitments can run past
+  // the target (up to the sale maximum) while the fill stops at the bar's end.
+  const filledPct = Math.max(0, Math.min(100, (committedAmount / targetAmount) * 100))
+  const minimumPct = Math.min(100, (minimumAmount / targetAmount) * 100)
+  const percentOfTarget = Math.max(0, Math.round((committedAmount / targetAmount) * 100))
+  // Where the minimum is the target (profiles with no separate target) the tick and its label
+  // would sit on the bar's end beside the target label, so both are left out.
+  const showMinimum = minimumAmount < targetAmount
 
   const finalCommittedLabel = useMemo(() => {
     return totalCommitted ?? formatCommitted(committedAmount)
@@ -190,8 +192,8 @@ export function Progress({
     return () => cancelAnimationFrame(raf)
   }, [animateOnMount, filledPct, committedAmount])
 
-  const gradientFillPct = Math.min(animatedPct, goalPct)
-  const overGoalFillPct = Math.max(0, animatedPct - goalPct)
+  const gradientFillPct = Math.min(animatedPct, minimumPct)
+  const overMinimumFillPct = Math.max(0, animatedPct - minimumPct)
 
   return (
     <div
@@ -254,31 +256,38 @@ export function Progress({
           <div className={styles.barTrack}>
             <BarTrackTicks />
             <div className={styles.barFillGradient} style={{ width: `${gradientFillPct}%` }} />
-            {overGoalFillPct > 0 && (
+            {overMinimumFillPct > 0 && (
               <div
                 className={styles.barFillOverMin}
-                style={{ left: `${goalPct}%`, width: `${overGoalFillPct}%` }}
+                style={{ left: `${minimumPct}%`, width: `${overMinimumFillPct}%` }}
               />
             )}
-            <div className={styles.threshold} style={{ left: `${goalPct}%` }} />
+            {showMinimum && <div className={styles.threshold} style={{ left: `${minimumPct}%` }} />}
           </div>
 
           <div className={styles.barLabels}>
             <div className={styles.labelLeft}>
               <div className={styles.stat}>
-                <span className={styles.statValue}>{fundedTowardGoal}%</span>
-                <span className={styles.statKey}>FUNDED</span>
+                <span className={styles.statValue}>{percentOfTarget}%</span>
+                <span className={styles.statKey}>OF TARGET</span>
               </div>
-              {leftToGoalAmount > 0 && (
-                <div className={styles.stat}>
-                  <span className={styles.statValue}>{leftToGoal}</span>
-                  <span className={styles.statKey}>LEFT</span>
-                </div>
-              )}
             </div>
-            {/* The goal is shown only as the threshold marker on the bar, with no label.
-                Deviation from the mockup port: a floating label there overlapped the FUNDED /
-                LEFT stats whenever the marker sat near the start of the bar. */}
+            {/* The minimum's label starts at its tick, as the mockup's MIN FUND label did; the
+                target's label sits at the bar's end. Deviation from the mockup port, which
+                labelled only the minimum. */}
+            {showMinimum && (
+              <div
+                className={[styles.stat, styles.labelMinimum].join(' ')}
+                style={{ left: `${minimumPct}%` }}
+              >
+                <span className={styles.statValue}>{formatShortDollars(minimumAmount)}</span>
+                <span className={styles.statKey}>MIN</span>
+              </div>
+            )}
+            <div className={[styles.stat, styles.labelTarget].join(' ')}>
+              <span className={styles.statValue}>{formatShortDollars(targetAmount)}</span>
+              <span className={styles.statKey}>TARGET</span>
+            </div>
           </div>
         </div>
 

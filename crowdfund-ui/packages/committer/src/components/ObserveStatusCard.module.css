@@ -168,6 +168,18 @@
   align-items: baseline;
 }
 
+/* The minimum's label, pinned under its tick, and the target's label at the bar's end —
+ * the same layout as the hero Progress card's labels row. */
+.labelMinimum {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.labelTarget {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
 .stat {
   display: inline-flex;
   align-items: baseline;

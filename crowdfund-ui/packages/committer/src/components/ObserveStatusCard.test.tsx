@@ -70,21 +70,20 @@ describe('ObserveStatusCard per-hop Fill', () => {
 })
 
 describe('ObserveStatusCard progress and sale size', () => {
-  // WHY: FUNDED and LEFT measure progress toward the funding goal, shown as its own stat. On the
-  // mainnet profile the goal is its $1M minimum, so a separate MIN stat would repeat the same figure.
-  it('measures FUNDED and LEFT against the goal and shows the goal without a duplicate minimum', () => {
+  // WHY: progress is measured toward the funding target, shown as its own stat. On the mainnet
+  // profile the target is its $1M minimum, so a separate MIN stat would repeat the same figure.
+  it('measures progress toward the target and shows the target without a duplicate minimum', () => {
     render(<ObserveStatusCard state={makeState([450_000, 0, 0])} />)
-    expect(screen.getByText('FUNDED').parentElement?.textContent).toBe('45%FUNDED')
-    expect(screen.getByText('LEFT').parentElement?.textContent).toBe('$550,000LEFT')
-    expect(screen.getByText('GOAL').parentElement?.textContent).toBe('$1,000,000GOAL')
+    expect(screen.getByText('OF TARGET').parentElement?.textContent).toBe('45%OF TARGET')
+    expect(screen.getByText('TARGET').parentElement?.textContent).toBe('$1MTARGET')
     expect(screen.queryByText('MIN')).toBeNull()
+    expect(screen.queryByText(/FUNDED|LEFT|GOAL/)).toBeNull()
   })
 
-  // WHY: commitments can run past the goal, so FUNDED passes 100% and LEFT is hidden.
-  it('lets FUNDED pass 100% and hides LEFT past the goal', () => {
+  // WHY: commitments can run past the target, so the percent passes 100%.
+  it('lets the percent pass 100% past the target', () => {
     render(<ObserveStatusCard state={makeState([2_100_000, 0, 0])} />)
-    expect(screen.getByText('FUNDED').parentElement?.textContent).toBe('210%FUNDED')
-    expect(screen.queryByText('LEFT')).toBeNull()
+    expect(screen.getByText('OF TARGET').parentElement?.textContent).toBe('210%OF TARGET')
   })
 
   // WHY: Launch 1's sale could expand, so the projected sale size (and BASE / EXPANDED) still informs.

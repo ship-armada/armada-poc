@@ -3,6 +3,7 @@
 
 import {
   formatUsdc,
+  formatUsdcShort,
   phaseName,
   hopLabel,
   heroListHopColor,
@@ -46,18 +47,20 @@ export function ObserveStatusCard({ state }: ObserveStatusCardProps) {
   const saleIsProjected = state.saleSize === 0n
   const saleLabel = projectedSaleSize > BASE_SALE ? 'EXPANDED' : 'BASE'
 
-  // Sale progress bar — same math as the hero Progress card: the bar scales to MAX_SALE, with a
-  // gradient fill up to the funding-goal tick and an "over goal" fill beyond it.
+  // Sale progress bar — same math as the hero Progress card: the bar runs from $0 to the funding
+  // target (FUNDING_GOAL), with a gradient fill up to the minimum's tick and an "over minimum" fill
+  // beyond it. The tick is left out where the minimum is the target (it would sit on the bar's end).
   const filledPct =
-    MAX_SALE > 0n ? Math.max(0, Math.min(100, Number((state.totalCommitted * 100n) / MAX_SALE))) : 0
-  const goalPct = MAX_SALE > 0n ? Number((FUNDING_GOAL * 100n) / MAX_SALE) : 0
-  const gradientFillPct = Math.min(filledPct, goalPct)
-  const overGoalFillPct = Math.max(0, filledPct - goalPct)
-  // FUNDED and LEFT measure progress toward the goal; FUNDED can pass 100% and LEFT is hidden once
-  // the goal is met. The goal and the contract's minimum are their own stats beside them; MIN is
-  // hidden when it equals the goal so the same figure isn't shown twice.
-  const fundedTowardGoal = FUNDING_GOAL > 0n ? Number((state.totalCommitted * 100n) / FUNDING_GOAL) : 0
-  const leftToGoal = state.totalCommitted >= FUNDING_GOAL ? 0n : FUNDING_GOAL - state.totalCommitted
+    FUNDING_GOAL > 0n ? Math.max(0, Math.min(100, Number((state.totalCommitted * 100n) / FUNDING_GOAL))) : 0
+  const showMinimum = MIN_SALE < FUNDING_GOAL
+  // Plain-number division so the tick and its label land exactly (33.3%, not a whole-percent 33%).
+  const minimumPct = showMinimum ? (Number(MIN_SALE) / Number(FUNDING_GOAL)) * 100 : 100
+  const gradientFillPct = Math.min(filledPct, minimumPct)
+  const overMinimumFillPct = Math.max(0, filledPct - minimumPct)
+  // Progress is a percent of the target and can pass 100%. The minimum is labelled at its tick and
+  // the target at the bar's end; the minimum is left out when it equals the target so the same
+  // figure isn't shown twice.
+  const percentOfTarget = FUNDING_GOAL > 0n ? Number((state.totalCommitted * 100n) / FUNDING_GOAL) : 0
 
   return (
     <div className={styles.card}>
@@ -83,37 +86,36 @@ export function ObserveStatusCard({ state }: ObserveStatusCardProps) {
           <div className={styles.barTrack}>
             <BarTrackTicks />
             <div className={styles.barFillGradient} style={{ width: `${gradientFillPct}%` }} />
-            {overGoalFillPct > 0 && (
+            {overMinimumFillPct > 0 && (
               <div
                 className={styles.barFillOverMin}
-                style={{ left: `${goalPct}%`, width: `${overGoalFillPct}%` }}
+                style={{ left: `${minimumPct}%`, width: `${overMinimumFillPct}%` }}
               />
             )}
-            <div className={styles.threshold} style={{ left: `${goalPct}%` }} />
+            {showMinimum && <div className={styles.threshold} style={{ left: `${minimumPct}%` }} />}
           </div>
           <div className={styles.barLabels}>
             <div className={styles.labelLeft}>
               <span className={styles.stat}>
-                <span className={styles.statValue}>{fundedTowardGoal}%</span>
-                <span className={styles.statKey}>FUNDED</span>
+                <span className={styles.statValue}>{percentOfTarget}%</span>
+                <span className={styles.statKey}>OF TARGET</span>
               </span>
-              {leftToGoal > 0n && (
-                <span className={styles.stat}>
-                  <span className={styles.statValue}>{formatUsdc(leftToGoal)}</span>
-                  <span className={styles.statKey}>LEFT</span>
-                </span>
-              )}
-              <span className={styles.stat}>
-                <span className={styles.statValue}>{formatUsdc(FUNDING_GOAL)}</span>
-                <span className={styles.statKey}>GOAL</span>
-              </span>
-              {MIN_SALE !== FUNDING_GOAL && (
-                <span className={styles.stat}>
-                  <span className={styles.statValue}>{formatUsdc(MIN_SALE)}</span>
-                  <span className={styles.statKey}>MIN</span>
-                </span>
-              )}
             </div>
+            {/* Laid out like the hero Progress card: the minimum's label starts at its tick and
+                the target's label sits at the bar's end. */}
+            {showMinimum && (
+              <span
+                className={[styles.stat, styles.labelMinimum].join(' ')}
+                style={{ left: `${minimumPct}%` }}
+              >
+                <span className={styles.statValue}>{formatUsdcShort(MIN_SALE)}</span>
+                <span className={styles.statKey}>MIN</span>
+              </span>
+            )}
+            <span className={[styles.stat, styles.labelTarget].join(' ')}>
+              <span className={styles.statValue}>{formatUsdcShort(FUNDING_GOAL)}</span>
+              <span className={styles.statKey}>TARGET</span>
+            </span>
           </div>
         </div>
       </div>

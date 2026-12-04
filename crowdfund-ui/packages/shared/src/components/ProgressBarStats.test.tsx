@@ -1,45 +1,81 @@
-// ABOUTME: Tests the @armada/ui Progress card's bar stats: FUNDED and LEFT measure progress toward the funding goal.
-// ABOUTME: The bar scales to the sale maximum, FUNDED can pass 100%, and the goal tick carries no label.
+// ABOUTME: Tests the @armada/ui Progress card's bar: it runs from $0 to the funding target, with a tick and label at the minimum.
+// ABOUTME: Covers the "% OF TARGET" stat and the minimum and target labels beside it.
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { Progress } from '@armada/ui'
 
-// Relaunch figures: a $250K goal on a $1.8M maximum.
-const GOAL = 250_000
-const MAX = 1_800_000
+// Relaunch figures: the contract's $250K minimum and the team's $750K target.
+const MINIMUM = 250_000
+const TARGET = 750_000
 
-describe('Progress bar stats', () => {
+function renderBar(committedAmount: number, minimumAmount = MINIMUM, targetAmount = TARGET) {
+  return render(
+    <Progress
+      committedAmount={committedAmount}
+      minimumAmount={minimumAmount}
+      targetAmount={targetAmount}
+      daysLeft={null}
+      animateOnMount={false}
+    />,
+  )
+}
+
+describe('Progress bar', () => {
   afterEach(cleanup)
 
-  // WHY: the team presents the $250K goal as "100% funded"; FUNDED and LEFT measure toward it.
-  it('measures FUNDED and LEFT against the goal', () => {
-    render(<Progress committedAmount={150_000} goalAmount={GOAL} maxAmount={MAX} animateOnMount={false} />)
-    expect(screen.getByText('60%')).toBeTruthy()
-    expect(screen.getByText('$100K')).toBeTruthy()
+  // WHY: the team reports progress toward its $750K target, in whole percent like the rest of the card.
+  it('shows progress as a whole-number percent of the target', () => {
+    renderBar(257_283)
+    expect(screen.getByText('OF TARGET').parentElement?.textContent).toBe('34%OF TARGET')
   })
 
-  // WHY: commitments can run past the goal up to the sale maximum, so FUNDED is not capped at 100%
-  // (720% at a full $1.8M), and LEFT is hidden once the goal is met: "$0 left" while commits are
-  // still open would read as the sale being closed.
-  it('lets FUNDED pass 100% and hides LEFT once the goal is met', () => {
-    render(<Progress committedAmount={1_800_000} goalAmount={GOAL} maxAmount={MAX} animateOnMount={false} />)
-    expect(screen.getByText('720%')).toBeTruthy()
-    expect(screen.queryByText('LEFT')).toBeNull()
+  // WHY: commitments can run past the target up to the sale maximum, so the percent is not capped.
+  it('lets the percent pass 100% past the target', () => {
+    renderBar(900_000)
+    expect(screen.getByText('OF TARGET').parentElement?.textContent).toBe('120%OF TARGET')
   })
 
-  // WHY: LEFT reads like the rest of the UI's headline amounts ("$250K", "$1.2M"), not "$250k".
-  it('shows LEFT in short dollar form', () => {
-    render(<Progress committedAmount={0} goalAmount={GOAL} maxAmount={MAX} animateOnMount={false} />)
-    expect(screen.getByText('0%')).toBeTruthy()
-    expect(screen.getByText('$250K')).toBeTruthy()
+  // WHY: the bar's scale is the target, not the sale maximum: halfway to $750K fills half the bar.
+  it('fills the bar in proportion to the target', () => {
+    const { container } = renderBar(375_000)
+    const widths = [...container.querySelectorAll<HTMLElement>('[style*="width"]')].map((el) =>
+      parseFloat(el.style.width),
+    )
+    expect(widths.reduce((sum, w) => sum + w, 0)).toBeCloseTo(50)
   })
 
-  // WHY: the goal is marked by the tick on the bar alone; a floating label there overlapped the
-  // FUNDED / LEFT stats on narrow screens, and the minimum is not shown on this card at all.
-  it('shows no goal or minimum label', () => {
-    render(<Progress committedAmount={0} goalAmount={GOAL} maxAmount={MAX} animateOnMount={false} />)
-    expect(screen.queryByText(/GOAL|MIN FUND/)).toBeNull()
+  it('fills the bar no further than the end past the target', () => {
+    const { container } = renderBar(900_000)
+    const widths = [...container.querySelectorAll<HTMLElement>('[style*="width"]')].map((el) =>
+      parseFloat(el.style.width),
+    )
+    expect(widths.reduce((sum, w) => sum + w, 0)).toBeCloseTo(100)
+  })
+
+  it('labels the minimum and the target', () => {
+    renderBar(100_000)
+    expect(screen.getByText('MIN').parentElement?.textContent).toBe('$250KMIN')
+    expect(screen.getByText('TARGET').parentElement?.textContent).toBe('$750KTARGET')
+  })
+
+  // WHY: the label names the tick, so it starts at the minimum's point on the bar.
+  it('places the minimum label at the minimum on the bar', () => {
+    renderBar(100_000)
+    const label = screen.getByText('MIN').parentElement as HTMLElement
+    expect(parseFloat(label.style.left)).toBeCloseTo(100 / 3)
+  })
+
+  // WHY: on profiles with no separate target (target = minimum) both labels would name the bar's end.
+  it('labels only the target when the minimum is the target', () => {
+    renderBar(100_000, 1_000_000, 1_000_000)
+    expect(screen.getByText('TARGET').parentElement?.textContent).toBe('$1MTARGET')
+    expect(screen.queryByText('MIN')).toBeNull()
+  })
+
+  it('shows no FUNDED or LEFT stats', () => {
+    renderBar(100_000)
+    expect(screen.queryByText(/FUNDED|LEFT/)).toBeNull()
   })
 })

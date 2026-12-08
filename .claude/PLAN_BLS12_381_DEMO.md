@@ -130,6 +130,52 @@ Show that every tool handles BLS12-381 before committing.
 
 **Exit:** the toy proof verifies on Anvil and Sepolia (tx hash recorded). If anything fails here, stop and re-plan.
 
+**M0 results (2026-12-08): gate passed.**
+- Toolchain: circom 2.2.3 `--prime bls12381` and snarkjs 0.7.6 (`powersoftau new bls12381`, Groth16 setup/prove/verify) all work. `vkey.json` reports `curve: "bls12381"`; G2 coordinates come as `[c0, c1]`, which matches EIP-2537 order, so no swap is needed.
+- On-chain: a spike verifier written from the EIP-2537 spec (G1MSM + G1ADD + PAIRING_CHECK, negated G2 VK elements, own snarkjs → EIP-2537 encoder) verifies a real toy proof (4 public inputs, full-width scalars):
+  - **Foundry with solc 0.8.17 and `evm_version = "prague"`:** passes. The compiler accepts the setting and the precompiles run.
+  - **Anvil 1.5.1:** runs Prague by default; the valid proof returns true and the tampered one false.
+  - **Sepolia:** spike verifier deployed at [`0xAb36439332F46D5c3d810Df0542ca95eE4B7186f`](https://sepolia.etherscan.io/address/0xAb36439332F46D5c3d810Df0542ca95eE4B7186f). `eth_call` returns true for the valid proof and false for the tampered one. A state-changing `verifyAndRecord` transaction with the valid proof succeeded in block 12,298,280 (276,613 gas used, `ProofVerified` emitted). The same call with a tampered input reverts with `ToyVerifier: invalid proof` at estimation. Transaction hashes are on the address page.
+  - Negative tests pass: tampered input, swapped A/C, input aliased by +r (reverts on the range check), off-curve point, non-zero padding byte.
+- Gas for the toy shape (k = 4 inputs):
+  - G1MSM 40.1k, G1ADD 1.4k, pairing 172.0k.
+  - Whole verify about 245k inside Foundry; `eth_estimateGas` on Anvil 283k including the 21k base and 2,340 bytes of calldata.
+  - The VK came from calldata here, not from storage, so B4's SLOAD cost isn't included.
+- **Gas compared with today's BN254 verifier** (measured with the repo's real 1×2 proof fixture, `test-foundry/SnarkVerifier.t.sol` gas report):
+
+  | Verifier, real proof | BN254 (today) | BLS12-381 (spike) |
+  |---|---|---|
+  | VK passed in memory (like-for-like) | 254.0k (1×2, 5 inputs) | 245.0k (toy, 4 inputs); ≈255k scaled to 5 inputs |
+  | Pool path, VK from storage (`PrivacyPool.verify`) | 312.7k (1×2) | ≈370k (estimate: +≈26 cold SLOADs for 1×2, +≈42 for 8×4) |
+
+  - Like for like, the curves cost about the same. BLS12-381's pairing check is cheaper (168k vs 181k for 4 pairs), but each public input costs more (≈8–10k through G1MSM vs ≈6k for BN254 ecMul + ecAdd). Large shapes therefore tilt slightly toward BN254 (8×4 est. +5–10%).
+  - The real penalty is VK storage: every point takes twice the slots. S3 (VK constants in bytecode) or SSTORE2-style storage would remove most of it.
+  - The proof adds 256 bytes of calldata (≈+4k gas).
+  - **Verification is only ≈25–30% of a transfer.** The golden vectors give 760k gas for a 1×2 transfer without verification (1.11M for 8×4). That puts a BN254 1×2 transfer at ≈1.07M gas and a BLS 1×2 at ≈1.13M (est., +≈5%, almost all from VK storage reads). On-chain Poseidon is assumed to cost the same as on BN254; M3 measures it.
+  - In USD, at the live mainnet reading on 2026-12-08 (base fee 0.125 gwei, Chainlink ETH/USD $1,432.72):
+
+    | Gas price | 245k (verify only) | ≈1.07M (BN254 1×2 transfer) | ≈1.13M (BLS 1×2 transfer, est.) |
+    |---|---|---|---|
+    | 0.13 gwei (2026-12-08) | $0.05 | $0.20 | $0.21 |
+    | 1 gwei | $0.35 | $1.53 | $1.62 |
+    | 5 gwei | $1.75 | $7.66 | $8.10 |
+    | 20 gwei | $7.02 | $30.66 | $32.38 |
+
+    Relayer, shield and CCTP fees come on top and aren't gas.
+- **Finding for M3:** a failing EIP-2537 call (bad encoding, off-curve point) consumes *all* gas forwarded to it (1.04B in the Foundry test). The pool's verifier should forward a bounded, input-size-derived gas amount to each precompile, not `gas()`.
+- Proving-speed proxy: 60k-constraint multiplication chain (no Poseidon/EdDSA), snarkjs 0.7.6, Node 22.14, 3 runs, Apple M3 (8 cores, 8 GB):
+
+  | | BN254 | BLS12-381 | Ratio |
+  |---|---|---|---|
+  | Prove time | 3.5–3.6 s | 6.6–6.8 s | ≈1.9× |
+  | Peak RSS while proving | 752 MB | 806 MB | ≈1.07× |
+  | zkey | 28.7 MB | 40.4 MB | 1.4× |
+  | 2^16 ptau new + contribute + prepare phase2 | 10.5 min | 21 min | 2× |
+  | Groth16 setup | 19 s | 40 s | 2× |
+
+- **2^17 BLS12-381 ptau** (what M2 needs): new 3 s, contribute 2 min, **prepare phase2 41.7 min** (peak RSS 0.45 GB); final file 226 MB. A dev ptau already exists from this run (UNSAFE, spike entropy). Regenerate it with a documented beacon for the M2 release.
+- Spike code (toy circuit, encoder, verifier, Foundry tests, benchmark scripts) is in the workspace `.context/bls-m0/`, not committed. The codeberg generator has not been run (optional comparison; not needed to pass the gate).
+
 ### M1: Primitive spec, reference implementation and vectors (5–8 AD)
 New doc `BLS_PRIMITIVES.md` (in armada-circuits, the curve-level authority) that pins:
 - **Field:** r = `52435875175126190479447740508185965837690552500527637822603658699938581184513` (BLS12-381 scalar field order).
@@ -187,6 +233,7 @@ Can start once M1 has frozen the vectors; it doesn't need M2's release until the
    - Compute vkX with **one G1MSM call** (0x0c) over `ic[1..]`, then one G1ADD (0x0b) for `ic[0]`.
    - **One pairing check** (0x0f) with the B5 negated G2 elements.
    - Check both `staticcall` success and the 32-byte return value.
+   - Forward a bounded gas amount to each precompile, derived from the input count (M0 finding: a failed EIP-2537 call burns all forwarded gas).
    - The precompiles perform the subgroup checks for G1MSM and pairing, so no point validation is needed on-chain. Document that.
 3. **`PrivacyPool.verify`:** "VK set" test becomes `alpha1.xHi | alpha1.xLo != 0`. The public-input assembly is unchanged apart from the modulus.
 4. **`PrivacyPoolStorage.ZERO_VALUE`:** take the new constant from M1.
@@ -308,8 +355,8 @@ For comparison, PLAN §1's "2–3 months plus audit" is the *production* port: a
 | snarkjs's BLS12-381 path is less exercised (zkey or vkey export bugs) | Lost days | M0 spike; differential against arkworks verification |
 | Proving is slower on BLS (bigger field) and has no rapidsnark | Weak mobile numbers | Report it honestly; note that a native BLS prover (arkworks/gnark) is a separate project |
 | VK storage SLOADs inflate verify gas | Penalizes BLS unfairly | Report the split; S3 variant |
-| Foundry won't run the precompiles with solc 0.8.17 | Can't unit-test the verifier in Foundry | M0 check. Fallback: verifier tests run on Hardhat/Anvil only |
-| Halmos can't model EIP-2537 | Less formal coverage | Exclude the verifier only; the rest is unchanged |
+| ~~Foundry won't run the precompiles with solc 0.8.17~~ | — | **Resolved in M0:** works with `evm_version = "prague"` |
+| ~~Halmos can't model EIP-2537~~ | — | **Resolved in M0:** none of the three Halmos targets (`HalmosAllocation`, `HalmosCheckpoint`, `HalmosFee`) touch the pool or verifier |
 | Demo branches drift from `main` | Painful rebase | Rebase each milestone. The contract diff is confined to privacy-pool/ |
 | The advisory's details also weaken BLS12-381 | Demo value drops | It's a D1 input, not a launch path. Stop if that happens |
 | Mixing BN254 and BLS artifacts, addresses or manifests | Confusing failures | Separate instance name, separate release tag, loud backend failure (M5.2) |

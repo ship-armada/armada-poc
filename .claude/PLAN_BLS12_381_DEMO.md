@@ -198,6 +198,22 @@ Deliverables:
 
 **Exit:** a second, independent implementation agrees byte for byte on every vector. Use Python/Sage from the Poseidon reference repo, or Rust/arkworks (the codeberg workspace already depends on `ark-bls12-381`).
 
+**M1 results (2026-12-08): done.** armada-circuits `feature/bls12-381` @ `73a9ec9`.
+- Spec `docs/BLS_PRIMITIVES.md`; JS reference `bls/js`; Poseidon parameters for t = 2..17 in `bls/params/poseidon-bls12-381.json`; vectors in `bls/vectors/bls-vectors.json`, including full Transact witnesses for 1×2, 2×2, 2×3 and 8×4. Run with `npm run test:bls`.
+- **Second implementation:** plain Python (`bls/py`), no shared code. It regenerates the Poseidon constants with its own Grain port and recomputes every vector (251 checks). It checks every relation Transact constrains, and rejects tampered vectors.
+- **External anchors:**
+  - The generator reproduces circomlib's BN254 constants and MDS for all 16 widths, and circomlibjs hash outputs.
+  - It reproduces the hadeshash reference BLS12-381 files for t = 3 and t = 5 exactly.
+  - The generic EdDSA reproduces circomlibjs signatures on BabyJubJub.
+  - A captured BN254 on-chain transfer replays exactly through the same primitives with BN254 parameters.
+- **Choices made in M1** (spec §10):
+  - BLAKE2b-512 replaces BLAKE-512 in EdDSA key expansion and nonces (off-circuit only).
+  - BIP32 HMAC domain is `"jubjub seed"`.
+  - Base8 = 8 × the `@noble/curves` Jubjub base point.
+  - The nullifying-key preimage is reduced mod r explicitly.
+  - Point packing keeps circomlib's format.
+- **Open:** the hadeshash MDS subspace-trail checks (`algorithm_1..3`, Sage) are not ported. The matrices are reference-confirmed only for t = 3 and 5; the other 14 widths take the first Grain candidate. TODO before any production use.
+
 ### M2: Circuits on armada-circuits `feature/bls12-381` (8–12 AD)
 1. Fork the circomlib templates we use into `src/lib/bls/`, each with an ABOUTME header and an audit TODO:
    - `poseidon` and its generated constants file

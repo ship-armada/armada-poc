@@ -1,0 +1,338 @@
+# BLS12-381 Armada Demo: Execution Plan
+
+*Draft 2026-12-08. Goal: Armada running end to end on Sepolia with real Groth16 proofs over BLS12-381, for a demo and for benchmarks against today's BN254 pool. The demo is scripted (no UI); cross-chain is a stretch goal.*
+
+> **Status against #662 / PLAN D1:** D1 (coax1d, 2026-12-06) says BLS12-381 is "not pursued" unless the PQ benchmarks fail *and* the advisory clears the curve. This plan is the costed fallback. Get team sign-off (comment on #662) before spending on it.
+
+---
+
+## 0. Scope
+
+**Done means:**
+1. On Sepolia, a fresh wallet shields USDC, makes a private transfer (1×2), and unshields (2×1 or 2×2).
+2. Every proof is a real Groth16/BLS12-381 proof, generated client-side by `@armada/sdk` and verified on-chain through the EIP-2537 precompiles.
+3. Every one of the 19 circuit shapes proves and verifies on Anvil. The four benchmark shapes (1×2, 2×2, 2×3, 8×4) also verify on Sepolia.
+4. Benchmark numbers are recorded in `BENCHMARKS.md` format next to the BN254 baseline, which is measured by the same harness.
+5. No proof bypass anywhere in the deploy path. `PrivacyPoolProofBypass` stays test-only.
+
+**Not in scope (demo-grade on purpose):**
+
+| Out of scope | Why | Label |
+|---|---|---|
+| Public trusted-setup ceremony | A demo needs keys, not trust | Artifacts released as **UNSAFE dev setup**, same as `v0.1.0-dev` |
+| Audit | Demo | Every forked circom template carries a `// TODO: audit` |
+| SALT / MPC custody (threshold Jubjub) | External team; nothing to gain for the demo | Feasibility note only (stretch S5) |
+| Stock Railgun engine (`SDK_BACKEND=stock`) | Its Poseidon wasm is BN254-only and upstream won't change | The BLS branch is armada-SDK only |
+| Migrating BN254 notes, keeping addresses compatible | Separate instance | Every 0zk address changes (the MPK is a Poseidon output) |
+| Mainnet | — | — |
+| Interface UI | Decided 2026-12-08: a scripted demo is enough | Not planned |
+| Cross-chain, relayer-v2 | Not needed to prove the curve works | Cross-chain is stretch S1; relayer-v2 not planned |
+
+---
+
+## 1. What the code survey found
+
+**Contracts** (POC, `main` @ `a1eb1778`):
+- All curve and field dependence is in `contracts/privacy-pool/`:
+  - `types/PoolTypes.sol`: `SNARK_SCALAR_FIELD`; `G1Point`/`G2Point` as `uint256` coordinates.
+  - `types/SnarkTypes.sol`: BN254 ecAdd/ecMul/ecPairing; on-chain negation of A using `mulmod` over BN254's base field.
+  - `PrivacyPool.sol:509-543`: `verify`, which assembles the public inputs.
+  - `modules/VerifierModule.sol`: VK registry in storage, keyed by (N, M); `hashBoundParams`.
+  - `storage/PrivacyPoolStorage.sol:131`: hard-coded `ZERO_VALUE`.
+  - `types/PoseidonLibs.sol`: link stubs. Real bytecode comes from `lib/poseidon_bytecode.json` (circomlibjs output).
+  - `% SNARK_SCALAR_FIELD` and npk bound checks in `ShieldModule`, `TransactModule` and `PrivacyPoolClient.sol:342`.
+- `PrivacyPoolClient` **never verifies proofs**, so EIP-2537 is needed on the hub only. Sepolia has had EIP-2537 since Pectra.
+- Tooling constraints:
+  - Foundry runs with `evm_version = "london"` and solc 0.8.17. The precompiles need a Prague execution spec, so this needs checking (M0).
+  - Hardhat tests run against Anvil, which already runs a Prague-or-later spec.
+  - Halmos almost certainly doesn't model the EIP-2537 precompiles.
+- 11 Hardhat test files and `scripts/contract-vectors/lib/builders.ts` compute Poseidon through `circomlibjs`, which is BN254.
+- Existing end-to-end harnesses to copy:
+  - `scripts/capture/e2e-armada-circuits{,-sepolia}.ts` (stock engine)
+  - `scripts/capture/e2e-{facade,tx,shield,sync}-differential.ts` (armada SDK)
+
+**Existing BLS12-381 verifier work:** `codeberg.org/armada/evm-bls12-381-groth16-verifier` (Rust, arkworks) plus `evm-bls12-381-groth16-verifier-test` (Foundry).
+- It turns a circom `vkey.json` into a gnark-style Solidity verifier that uses G1MSM (0x0c) and the pairing check (0x0f).
+- It also produces calldata from a circom proof.
+- Its git history includes "fix: use correct limb endianness for fq elems".
+- It only verified a 1-input toy proof, and its test VK is BN128 leftover data.
+- **Treat it with scepticism; it may not apply to our use case.** Its model differs from ours: one verifier contract per VK, constants baked in, versus our single verifier reading per-shape VKs from storage. It has only been exercised on a toy, and it's unaudited.
+- Use it as **one independent comparison point**, never as an authority. Where it disagrees with our code, the EIP-2537 spec and snarkjs/arkworks verification decide. Don't copy its Solidity into the pool; our verifier is written against the EIP-2537 spec.
+- Every later mention of "the codeberg generator/encoder" carries this caveat.
+
+**Circuits** (armada-circuits; freshest code is `feature/ceremony-tooling` @ bf31c36 on top of `origin/main` c9daaab; the T7 checkout is on an older branch):
+- `Transact(N, M)`: 19 one-line mains. 20,250 constraints (1×1) up to 94,155 (8×4). `ptauPower: 17`.
+- Public inputs are `[merkleRoot, boundParamsHash, nullifiers[N], commitmentsOut[M]]`.
+- Poseidon is used with 2, 3 and 5 inputs (5 inside EdDSA) and with 2+N+M inputs for the signed message. That means state widths **t ∈ {3…12, 15}**.
+- circomlib 2.0.5 is an npm dependency, not vendored. Hard-coded BN254 constants live in:
+  - `poseidon_constants.circom`
+  - `Num2Bits_strict`/`Bits2Num_strict` (254 bits)
+  - `aliascheck` (`CompConstant(-1)`)
+  - `compconstant` (127 bit-pairs)
+  - BabyJubJub a/d, BASE8 and the subgroup order in `babyjub`, `montgomery`, `escalarmul*` and `eddsaposeidon`
+- Build: `circom … --O1` with **no `--prime` flag**, so it compiles for bn128.
+- Phase 1: Hermez `powersOfTau28_hez_final_17.ptau`, which is BN254-only.
+- `tool/src/snark.ts` (ceremony tool) is BN254-specific. The demo doesn't need the ceremony tool.
+- Tests: `tests/diff-test.js` replays fixtures captured from the live SDK. The uniqueness and malleability tests use circomlibjs, and the malleability test hard-codes BabyJubJub's order.
+
+**SDK** (armada-sdk @ `555621f4`, as pinned by the POC):
+- 63 curve-dependent files. All Poseidon, BabyJubJub, EdDSA and field code is in `vendor/railgun-engine/src`, reached through one gateway, `src/core/index.ts`.
+- One central Poseidon wrapper: `vendor/.../utils/poseidon.ts`, over `poseidon-hash-wasm` with a circomlibjs fallback.
+- One `SNARK_PRIME` (`vendor/.../utils/constants.ts`). `MERKLE_ZERO_VALUE`, `hashBoundParams` and the NFT token hash derive from it.
+- EdDSA: `keys-utils.ts` (`signPoseidon` / `verifyPoseidon`), `babyjubjub.ts` (pack/unpack), `bip32.ts` (the `"babyjubjub seed"` HMAC key).
+- Native code calls circomlibjs directly in one place: `src/wallet/keys-validate.ts`.
+- The prover is mostly curve-agnostic. Exceptions:
+  - `curve_bn128` worker teardown (`snarkjs-prover.ts:71`)
+  - `curve: 'bn128'` (`groth16-format.ts:33`)
+  - The G2 coordinate swap and the `uint256`-based proof ABI in `src/tx/serialize.ts`, `decode.ts` and `wrappers.ts`, plus 10 vendor ABI files
+- Fixtures to regenerate: `test/vectors/*.json` (10 files) and `test/fixtures/prover/mul.*`.
+- The browser build inlines `poseidon-hash-wasm`.
+
+---
+
+## 2. Decisions
+
+B1 and B2 decided 2026-12-08. The rest are recommendations to confirm as each milestone starts.
+
+| # | Decision | Choice / recommendation | Why |
+|---|---|---|---|
+| **B1** | Where the code lives | **Decided:** **long-lived demo branches, changed in place**: `armada-circuits feature/bls12-381`, `armada-sdk feature/bls12-381`, `poc feature/<issue>-bls12-381-demo`. Don't merge to `main` unless D1 is revisited. | Smallest diff, and no risk to `main`'s BN254 surface. BN254-vs-BLS benchmarks compare `main` with the branch. Parallel directories would double the consensus-critical surface for a demo. |
+| **B2** | Spend authorization in the circuit | **Decided:** **Jubjub EdDSA-Poseidon**, a faithful port | Like-for-like benchmark against BabyJubJub. Answers the "would we need Jubjub" question with constraint counts. Fallback if the forked templates slip: hash-only authorization (prove knowledge of the spend secret), as in the PQ plan. |
+| **B3** | Poseidon parameters | circomlib-style Poseidon: x⁵ S-box (valid, since gcd(5, r−1) = 1 for BLS12-381's r), R_F = 8, R_P from the reference security script, Grain-LFSR constants, widths t = 3…12 and 15. **One generator script** writes the constants for circom, Solidity and TS. | One source of truth across three implementations. Use a plain (unoptimized) circom template first: in R1CS the linear layers cost no constraints, so the count matches, and it's simpler to review. |
+| **B4** | Where VKs are stored | **Keep the storage registry** (`setVerificationKey`), with points in EIP-2537 layout | Faithful port. Each BLS point is twice as many storage slots, so cold SLOADs will make up a noticeable share of verify gas (rough estimate: about 88 slots for 8×4, versus about 56 today). Measure it. Variant S3 (per-shape verifier contracts with constants baked in, possibly built from the codeberg generator after vetting) is the optimized comparison. |
+| **B5** | Negation in the pairing equation | **Store −β, −γ, −δ in the VK** and check e(A,B)·e(α,−β)·e(vkX,−γ)·e(C,−δ) = 1 | No 381-bit field arithmetic on-chain. This is the standard approach; gnark's Solidity verifier stores negated G2 constants the same way. |
+| **B6** | Phase-1 powers of tau | **Local dev ptau**: `snarkjs powersoftau new bls12381 17` plus one contribution and a beacon, labelled UNSAFE | No Hermez-style public BLS12-381 ptau is ready in snarkjs format. A ceremony is out of scope. |
+| **B7** | Sepolia footprint | **Hub only**: pool, modules, Poseidon, VKs, faucet, plus whatever the deploy order requires (§M6). Clients are stretch S1. | Clients only need the new field constant. Cross-chain adds nothing to the curve question. |
+| **B8** | Solidity version | **Keep 0.8.17.** The precompiles are reached with `staticcall` to an address, so no new opcodes are needed. Add a Foundry profile `bls` with `evm_version = "prague"` for the tests that verify proofs. | `.claude/rules/solidity.md` pins 0.8.17. M0 checks that Foundry caps the compiler's EVM version for 0.8.17 while executing with Prague. |
+| **B9** | Which circuit revision | Latest `origin/main`, which includes the input-distinctness fix | `v0.1.0-dev` predates the fix |
+| **B10** | Who submits transactions in the demo | The demo wallet submits directly (no relayer) | Keeps the relayer out of the critical path. Relayer type-check and tests must still pass on the branch. |
+
+---
+
+## 3. Milestones
+
+Estimates are in agent-days (AD), with a human in the loop for review and test runs. Every milestone ends with **evidence** someone else can re-run.
+
+### M0: Toolchain spike (2–4 AD) — gate
+Show that every tool handles BLS12-381 before committing.
+1. Compile a toy circuit (Poseidon-free) with `circom 2.2.3 --prime bls12381`.
+2. snarkjs 0.7.6:
+   - `powersoftau new bls12381 17`: record time and memory.
+   - Phase 2 on the toy circuit.
+   - `groth16 prove`/`verify`.
+   - Check the `curve` field and coordinate format in `vkey.json`.
+3. Write a minimal toy verifier straight from the EIP-2537 spec (G1MSM + pairing check, negated G2 VK elements), with our own snarkjs-JSON → EIP-2537 encoder.
+   - Foundry test under a `bls` profile (`evm_version = "prague"`, solc 0.8.17).
+   - Confirm the limb endianness against a real snarkjs proof, and confirm that a tampered proof is rejected.
+   - Optionally run the codeberg generator on the same vkey and proof as a comparison point (with the §1 caveat). If the two disagree, the spec decides.
+4. Same toy verifier on **Anvil** and on **Sepolia**: record gas, plus G1MSM and pairing gas separately.
+5. Check that the Halmos run doesn't break when the verifier is excluded. List which Halmos targets touch the verifier.
+
+**Exit:** the toy proof verifies on Anvil and Sepolia (tx hash recorded). If anything fails here, stop and re-plan.
+
+### M1: Primitive spec, reference implementation and vectors (5–8 AD)
+New doc `BLS_PRIMITIVES.md` (in armada-circuits, the curve-level authority) that pins:
+- **Field:** r = `52435875175126190479447740508185965837690552500527637822603658699938581184513` (BLS12-381 scalar field order).
+- **Poseidon:** parameters for each width t (R_F, R_P, round constants, MDS matrix), the generator script and its seed. Same sponge convention as circomlib: capacity element 0, output is `state[0]`.
+- **Jubjub:** twisted Edwards, a = −1, d = −10240/10241. Generator and Base8 (= 8·G, with the derivation stated), subgroup order ℓ (about 2^251.9), cofactor 8, point packing format. Check every value against `@noble/curves` jubjub.
+- **EdDSA-Poseidon over Jubjub:** circomlibjs semantics (`r` from blake512 of the private key and the message, `S < ℓ`, verification with the 8·hm·A form). Message = `Poseidon(2+N+M)` over the public inputs, as today.
+- **Key derivation:** BIP32-style master key with a new HMAC domain string, e.g. `"jubjub seed"`, so BLS keys can never collide with BabyJubJub keys. Same derivation paths.
+- **Derived values:**
+  - `ZERO_VALUE = keccak256("Railgun") % r`
+  - `hashBoundParams = keccak256(abi.encode(bp)) % r`
+  - The ERC20 token hash (zero-padded address) is unchanged; the NFT hash is reduced mod r.
+- **Proof wire format:** EIP-2537 encoding.
+  - Fp is 64 bytes big-endian (16 zero bytes, then 48 bytes), held as `(hi, lo)` `uint256` pairs.
+  - **Fp2 is c0‖c1, with no BN254-style swap.**
+  - Proof calldata is 512 B: A 128 + B 256 + C 128.
+
+Deliverables:
+- TS reference implementation (`@noble/curves` for Jubjub, our own Poseidon).
+- `bls-vectors.json`: Poseidon for each width; npk, commitment, nullifier, MPK; Merkle roots (empty and populated); EdDSA signatures, including bad ones; a full `Transact` witness for 1×2 and 2×2.
+
+**Exit:** a second, independent implementation agrees byte for byte on every vector. Use Python/Sage from the Poseidon reference repo, or Rust/arkworks (the codeberg workspace already depends on `ark-bls12-381`).
+
+### M2: Circuits on armada-circuits `feature/bls12-381` (8–12 AD)
+1. Fork the circomlib templates we use into `src/lib/bls/`, each with an ABOUTME header and an audit TODO:
+   - `poseidon` and its generated constants file
+   - `Num2Bits_strict`/`Bits2Num_strict` (255 bits)
+   - `AliasCheck`
+   - `CompConstant`: rework for a 255-bit field (the bit-pair layout and the `Num2Bits(135)` sum change). **Highest-risk item; review it line by line.**
+   - Jubjub `Add`/`Dbl`/`IsOnCurve`
+   - Montgomery conversion (Jubjub's Montgomery A and B)
+   - `EscalarMulAny`/`EscalarMulFix` (adjust the window and segment sizes to the new bit lengths)
+   - `EdDSAPoseidonVerifier` (Jubjub ℓ−1 constant, scalar width)
+2. `Transact.circom`: logic unchanged; only the includes change. Re-check the overflow comment on `Num2Bits(120)` for the new p (p ≈ 2^254.9, so the bound still holds).
+3. Build:
+   - `scripts/compile.sh` gets `--prime bls12381`.
+   - `setup-dev.sh` gets the B6 ptau and phase 2 for all 19 shapes.
+   - Package a `v0.1.0-bls-dev` release: tarball plus `SHA256SUMS`, same layout as `v0.1.0-dev`, marked UNSAFE.
+4. Tests:
+   - Port `diff-test.js` to fixtures generated from the M1 vectors. No SDK capture exists yet; that comes in M4.
+   - Port `nullifier-uniqueness-test.js` and `eddsa-malleability-test.js` to Jubjub ℓ.
+   - Add negative tests for each forked template: S ≥ ℓ, off-curve A and R8, small-order points, non-canonical field-element aliases, and a 255-bit `CompConstant` edge case.
+   - `npm run lint:circom` (circomspect) must be clean or have each finding accepted with a reason.
+5. Record constraint counts for all 19 shapes next to the BN254 table.
+
+**Exit:** all 19 shapes compile; dev zkeys exist; the test suite is green; the release is published.
+
+### M3: Contracts on the POC branch (6–9 AD)
+Can start once M1 has frozen the vectors; it doesn't need M2's release until the real-proof tests.
+1. **`types/PoolTypes.sol`:**
+   - `SNARK_SCALAR_FIELD` becomes BLS r.
+   - `G1Point {xHi, xLo, yHi, yLo}` and `G2Point {x: c0 hi/lo, c1 hi/lo; y: …}`, so that `abi.encode` produces precompile input directly.
+   - Update the comments.
+2. **`types/SnarkTypes.sol`, rewritten as `Snark` for BLS12-381:**
+   - Require every input to be `< r` (G1MSM does not reduce scalars, so this check is what prevents aliasing).
+   - Compute vkX with **one G1MSM call** (0x0c) over `ic[1..]`, then one G1ADD (0x0b) for `ic[0]`.
+   - **One pairing check** (0x0f) with the B5 negated G2 elements.
+   - Check both `staticcall` success and the 32-byte return value.
+   - The precompiles perform the subgroup checks for G1MSM and pairing, so no point validation is needed on-chain. Document that.
+3. **`PrivacyPool.verify`:** "VK set" test becomes `alpha1.xHi | alpha1.xLo != 0`. The public-input assembly is unchanged apart from the modulus.
+4. **`PrivacyPoolStorage.ZERO_VALUE`:** take the new constant from M1.
+5. **Poseidon on-chain:**
+   - A generator script (adapted from circomlibjs `poseidon_gencontract`, or a Yul template) writes `lib/poseidon_bls_bytecode.json` for T3 and T4. `mulmod` still works because r < 2^255.
+   - Point the Foundry `PoseidonLinker` and the Hardhat loaders at the new file.
+6. **`lib/artifacts.ts` `formatVKeyForSolidity`:** BLS encoding, negated G2 elements, BN254 G2 swap removed. Cross-check against snarkjs `groth16.verify` on the same VK (the codeberg encoder is optional extra comparison only).
+7. **Tests:**
+   - Foundry `bls` profile:
+     - Real-proof fixtures for all 19 shapes.
+     - Negatives: tampered A/B/C, point not in the subgroup, input ≥ r, wrong IC length, unregistered shape.
+     - Poseidon and Merkle known-answer tests against `bls-vectors.json`.
+     - A differential test against off-chain verification (snarkjs, and arkworks if M1 builds it) for the same VK and proofs. The codeberg verifier is an optional extra comparison.
+   - The 11 Hardhat files and `contract-vectors/lib/builders.ts`: swap the circomlibjs Poseidon for a shared helper wrapping the M1 reference implementation.
+   - Halmos: exclude the verifier and keep everything else.
+8. **Gas:** per-shape `verify` gas on Anvil, split into SLOAD, MSM and pairing.
+
+**Exit:** `npm run test:forge` (including the `bls` profile), `test:all` and `halmos` are green on the branch.
+
+### M4: SDK on armada-sdk `feature/bls12-381` (10–15 AD)
+Can start once M1 has frozen the vectors; the end-to-end prove step needs M2.
+1. **Vendor primitives, swapped in place:**
+   - `utils/poseidon.ts` uses BLS Poseidon (pure TS first; wasm only if M7 shows it's the bottleneck).
+   - `utils/constants.ts` `SNARK_PRIME` (the zero value and bound-params hash follow automatically).
+   - `keys-utils.ts` EdDSA moves to Jubjub.
+   - `key-derivation/babyjubjub.ts` (pack/unpack) and `bip32.ts` (domain string).
+   - Rebuild `vendor/.../dist`.
+2. **Native code:**
+   - `wallet/keys-validate.ts`: Jubjub on-curve and subgroup checks, with the identity point.
+   - `wallet/external-signer.ts`, `wallet/shareable-viewing-key.ts` (packing), `circomlibjs.d.ts`.
+   - Drop the `circomlibjs` and `poseidon-hash-wasm` dependencies and the wasm inlining in `tsup.config.ts`. Update `browser-safety.test.ts` to match.
+3. **Prover:**
+   - Tear down the `curve_bls12381` worker.
+   - `groth16-format.ts` curve string.
+   - Recompile `test/fixtures/prover/mul.*` with `--prime bls12381`.
+4. **Proof ABI:**
+   - `tx/serialize.ts` `proofTuple`: EIP-2537 hi/lo split, **G2 swap removed**.
+   - `tx/decode.ts` `TRANSACTION_STRUCT` and `tx/wrappers.ts` ABI strings.
+   - The 5 vendor ABI JSON files and the 5 typechain files.
+5. **Tests:**
+   - Regenerate `test/vectors/*.json` from the M1 reference implementation. There's no engine to capture from, so the differential test becomes SDK ↔ reference ↔ circuit witness.
+   - Fix the roughly 10 test files that hold curve-specific expectations.
+6. Update `SPEC.md` (pinned-core table) and `README.md` on the branch.
+
+**Exit:** the SDK suite is green, and the SDK proves 1×2 with the M2 zkey and passes `groth16.verify`.
+
+### M5: POC integration and local end-to-end run (5–8 AD)
+1. Pin the BLS SDK commit. Point `scripts/fetch-circuits.sh` at `v0.1.0-bls-dev` (tag plus both SHA-256s).
+2. Set `SDK_BACKEND` to `armada` on the branch. Make the stock engine paths in `lib/sdk/*` fail loudly with "BN254-only", never silently.
+3. `scripts/deploy_privacy_pool.ts` loads the BLS Poseidon bytecode and BLS vkeys; `npm run setup` runs on the three Anvil chains.
+4. New script `scripts/capture/e2e-bls.ts` (ABOUTME header), built from `e2e-facade-differential.ts` with the stock side removed:
+   - shield, then 1×2 transfer, then 2×2 transfer, then unshield
+   - then a loop that proves and submits one transaction for each of the 19 shapes
+   - asserts on balances and Merkle roots
+5. `relayer/` must type-check (`tsc --project tsconfig.ci.json`) and pass `broadcaster-fee-verifier` tests against the BLS SDK, even though the demo doesn't route through it.
+6. Run `test:sdk-backend`.
+
+**Exit:** the local end-to-end run is green with real proofs, and the deployed pool bytecode matches `PrivacyPool`, not `PrivacyPoolProofBypass` (assert this in the script).
+
+### M6: Sepolia deploy and end-to-end run (3–5 AD)
+1. Deploy as a separate instance, e.g. `bls1` (manifest in armada-deployments, or `*-sepolia-bls-v3.json`). Never overwrite the BN254 Sepolia manifests. Run from a scratch checkout under `.context/`, not a working checkout someone is operating from.
+2. Follow the documented deploy order. Governance has to come before the pool (treasury) and yield (adapter registry). For the demo, deploy the minimal governance the scripts require. Yield and the fee module are optional; leave them out unless the demo needs them.
+3. `scripts/capture/e2e-bls-sepolia.ts`: shield, 1×2, 2×2, unshield, plus 2×3 and 8×4. Record tx hashes. Verify the contracts on Etherscan.
+4. Label the demo "UNSAFE dev setup, BLS12-381 demo" wherever it's shown.
+
+**Exit:** the steps above have succeeded on Sepolia, with Etherscan links recorded.
+
+### M7: Benchmarks (4–6 AD; the harness can start during M3)
+Use the PQ `BENCHMARKS.md` method so the numbers line up with both the BN254 and the PQ results:
+- **Shapes:** 1×2, 2×2, 2×3, 8×4. Median of 5 runs, with min and max. Hardware and versions recorded. A second machine within ±20%.
+- **Proving:**
+  - Time and peak memory on desktop native (node snarkjs) and desktop browser (SDK worker). Phone is a stretch.
+  - Download size (wasm + zkey).
+  - Note: rapidsnark is, as far as we know, BN254-only, so BLS has no native fast prover. Report "snarkjs vs snarkjs" for both curves and flag the gap.
+- **On-chain:**
+  - Proof size (512 B vs 256 B).
+  - Calldata per transfer.
+  - `verify` gas: total, plus SLOAD / MSM / pairing.
+  - Gas per on-chain Poseidon hash and its effect on Merkle insertion.
+  - Total gas for shield, transfer and unshield.
+  - USD at 1 / 5 / 20 gwei.
+- **Circuit:** constraints for each shape, BN254 vs BLS (BabyJubJub vs Jubjub EdDSA cost).
+- Run the **same harness on `main` (BN254)**. This also fills the empty baseline cells in `BENCHMARKS.md` §5.
+
+**Exit:** a results table committed with commit SHAs, plus a one-page read-out: is BLS a usable D1 fallback?
+
+### Stretch
+- **S1:** OP Sepolia client (new field constant, redeploy, link) and a cross-chain shield/unshield.
+- **S2:** *(dropped 2026-12-08: a scripted demo is enough)* armada-interface pointed at the `bls1` instance.
+- **S3:** per-shape verifier contracts with VK constants baked in (possibly built from the codeberg generator, after vetting it) as an optimized gas variant.
+- **S4:** wasm or Rust Poseidon for the SDK, if TS hashing slows sync or proving.
+- **S5:** SALT feasibility note: FROST over Jubjub (ZF `reddsa` has FROST(Jubjub, BLAKE2b-512)), and what changes would be needed for EdDSA-*Poseidon* over Jubjub.
+
+---
+
+## 4. Sequencing
+
+```
+M0 ─► M1 ─┬─► M2 (circuits) ───────┐
+          ├─► M3 (contracts) ──────┼─► M5 (local E2E) ─► M6 (Sepolia) ─► M7 read-out
+          └─► M4 (SDK) ────────────┘          ▲
+                M7 harness (from M3) ─────────┘
+```
+
+| | Agent-days | Calendar (one human reviewing, agents in parallel) |
+|---|---|---|
+| Core, M0–M7 | about 43–67 | **about 6–9 weeks.** Critical path: M0 → M1 → M4 (longest of M2/M3/M4) → M5 → M6 → M7 |
+| Stretch S1, S3–S5 | about 8–15 | +1.5–2.5 weeks |
+
+For comparison, PLAN §1's "2–3 months plus audit" is the *production* port: a ceremony, SALT, the interface, hardening. This demo skips those.
+
+---
+
+## 5. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Forked circomlib templates are subtly unsound (`CompConstant`/`AliasCheck` at 255 bits, Jubjub scalar-multiplication windows) | Forged spends (demo only) | Negative tests in M2, circomspect, line-by-line review, `TODO: audit` markers. Fallback: hash-only authorization (B2) |
+| snarkjs's BLS12-381 path is less exercised (zkey or vkey export bugs) | Lost days | M0 spike; differential against arkworks verification |
+| Proving is slower on BLS (bigger field) and has no rapidsnark | Weak mobile numbers | Report it honestly; note that a native BLS prover (arkworks/gnark) is a separate project |
+| VK storage SLOADs inflate verify gas | Penalizes BLS unfairly | Report the split; S3 variant |
+| Foundry won't run the precompiles with solc 0.8.17 | Can't unit-test the verifier in Foundry | M0 check. Fallback: verifier tests run on Hardhat/Anvil only |
+| Halmos can't model EIP-2537 | Less formal coverage | Exclude the verifier only; the rest is unchanged |
+| Demo branches drift from `main` | Painful rebase | Rebase each milestone. The contract diff is confined to privacy-pool/ |
+| The advisory's details also weaken BLS12-381 | Demo value drops | It's a D1 input, not a launch path. Stop if that happens |
+| Mixing BN254 and BLS artifacts, addresses or manifests | Confusing failures | Separate instance name, separate release tag, loud backend failure (M5.2) |
+| Team alignment (D1 already decided) | Wasted effort | Sign-off on #662 before M1; M0 is cheap enough to run first if wanted |
+
+---
+
+## 6. Verification (a milestone is done only when its evidence exists)
+
+| Milestone | Evidence |
+|---|---|
+| M0 | Toy proof verify tx on Sepolia; gas numbers; ptau time and memory |
+| M1 | `bls-vectors.json` reproduced byte for byte by a second implementation |
+| M2 | Release tag plus `SHA256SUMS`; CI log; constraint table; negative-test list |
+| M3 | Forge (`bls` profile), Hardhat and Halmos logs; per-shape gas table |
+| M4 | SDK test log; SDK proof verifies under snarkjs and on Anvil |
+| M5 | Local `e2e-bls.ts` log covering all 19 shapes; check that the pool bytecode is not the bypass contract |
+| M6 | Sepolia tx hashes and Etherscan-verified contracts |
+| M7 | Benchmark table with commit SHAs and hardware; second-machine re-run |
+
+---
+
+## 7. Open questions
+1. Is the team OK spending on this given D1? Post on #662 first?
+
+Resolved 2026-12-08: scripted demo only (no interface); cross-chain is stretch S1; this plan lives in the POC's `.claude/` folder.

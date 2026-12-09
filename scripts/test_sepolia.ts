@@ -63,7 +63,7 @@ const PRIVACY_POOL_CLIENT_ABI = [
 // Helpers
 // ============================================================================
 
-const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+const SNARK_SCALAR_FIELD = 52435875175126190479447740508185965837690552500527637822603658699938581184513n /* BLS12-381 scalar field (demo branch) */;
 
 function formatUsdc(amount: bigint): string {
   const abs = amount < 0n ? -amount : amount;
@@ -162,7 +162,7 @@ async function testConnectivity(config: ReturnType<typeof getNetworkConfig>) {
     for (const { n, c } of vkConfigs) {
       try {
         const vk = await hubPool.getVerificationKey(n, c);
-        if (vk.alpha1.x !== 0n) {
+        if ((vk.alpha1.x[0] | vk.alpha1.x[1]) !== 0n) {
           vkResults.push(`${n}x${c}`);
         } else {
           vkAllLoaded = false;

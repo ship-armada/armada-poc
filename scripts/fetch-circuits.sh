@@ -8,10 +8,10 @@ set -euo pipefail
 # To bump: cut a new release in ship-armada/armada-circuits, then update the three
 # pins below (hashes are in the release's SHA256SUMS + `shasum -a 256 SHA256SUMS`).
 CIRCUITS_REPO="ship-armada/armada-circuits"
-CIRCUITS_TAG="v0.1.0-dev"
+CIRCUITS_TAG="v0.1.0-bls-dev"  # BLS12-381 demo branch (#674): UNSAFE dev setup
 TARBALL="armada-circuits-${CIRCUITS_TAG}.tgz"
-TARBALL_SHA256="e7c4e5eac92973a9d43733efa240f52793b8609eb338db0bbd3a7e1550be369a"
-SUMSFILE_SHA256="e5e21a52db55e776a6ad7d9c2fbd368a9ed93cfe376954e242ad299341fe3f2e"
+TARBALL_SHA256="ca17925938f7f011628abef573b2d210c52601e2b7797a58b3d8fe747ce0cc08"
+SUMSFILE_SHA256="0aac7c7971031e0cbb4188ce702d2a25e17b8c517451ddb4631fb47ead81493b"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(dirname "$SCRIPT_DIR")"

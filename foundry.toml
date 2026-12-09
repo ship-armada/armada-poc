@@ -6,7 +6,7 @@ libs = ["node_modules", "lib"]
 
 # Solidity config matching hardhat.config.ts
 solc_version = "0.8.17"
-evm_version = "london"
+evm_version = "prague"  # BLS12-381 demo: EIP-2537 precompiles need a Prague EVM; each solc version caps its own codegen target
 
 # Remappings for OpenZeppelin
 remappings = [

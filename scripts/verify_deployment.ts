@@ -123,7 +123,7 @@ async function checkSnarkVerification(poolManifest: any) {
   for (const [n, c] of configs) {
     try {
       const vk = await pool.getVerificationKey(n, c);
-      if (vk.alpha1.x !== 0n) {
+      if ((vk.alpha1.x[0] | vk.alpha1.x[1]) !== 0n) {
         pass(GROUP, `VK[${n}x${c}] loaded`);
       } else {
         fail(GROUP, `VK[${n}x${c}] loaded`, "Verification key not set (alpha1.x == 0)");

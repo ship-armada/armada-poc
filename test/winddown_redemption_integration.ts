@@ -19,7 +19,7 @@ import { deployGovernorProxy } from "./helpers/deploy-governor";
 import * as fs from "fs";
 import * as path from "path";
 // @ts-ignore
-import { buildPoseidon } from "circomlibjs";
+import { buildPoseidon } from "../lib/bls/poseidon"; // BLS12-381 Poseidon (demo branch)
 import {
   loadVerificationKeys,
   TESTING_ARTIFACT_CONFIGS,
@@ -1086,7 +1086,7 @@ const poseidonBytecode = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "lib", "poseidon_bytecode.json"), "utf-8")
 );
 
-const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+const SNARK_SCALAR_FIELD = 52435875175126190479447740508185965837690552500527637822603658699938581184513n /* BLS12-381 scalar field (demo branch) */;
 const POOL_DOMAINS = { hub: 100 };
 
 describe("Wind-Down Pool Withdraw-Only Mode", function () {
@@ -1169,7 +1169,7 @@ describe("Wind-Down Pool Withdraw-Only Mode", function () {
     }));
 
     return {
-      proof: { a: { x: 0, y: 0 }, b: { x: [0, 0], y: [0, 0] }, c: { x: 0, y: 0 } },
+      proof: { a: { x: [0, 0], y: [0, 0] }, b: { x: [0, 0, 0, 0], y: [0, 0, 0, 0] }, c: { x: [0, 0], y: [0, 0] } },
       merkleRoot: opts.merkleRoot,
       nullifiers: opts.nullifiers,
       commitments: opts.commitments,

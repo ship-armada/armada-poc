@@ -70,7 +70,7 @@ async function main() {
     const shape = `${nullifiers}x${commitments}`;
     try {
       const vk = await privacyPool.getVerificationKey(nullifiers, commitments);
-      if (vk.alpha1.x !== 0n) {
+      if ((vk.alpha1.x[0] | vk.alpha1.x[1]) !== 0n) {
         loaded++;
         console.log(`  VK[${shape}]: ✓ Loaded`);
       } else {

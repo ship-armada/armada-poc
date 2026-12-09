@@ -14,7 +14,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 export const SNARK_SCALAR_FIELD =
-  21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+  52435875175126190479447740508185965837690552500527637822603658699938581184513n /* BLS12-381 scalar field (demo branch) */;
 
 /** Deterministic bytes32 from a human-readable seed. */
 export function d32(seed: string): string {

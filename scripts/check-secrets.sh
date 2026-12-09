@@ -25,6 +25,9 @@ ALLOWED_FILES=(
   "specs/PRIVACY_POOL_CONTRACT.md"  # ZERO_VALUE constant + frozen event topic0 catalog (public consensus values)
   "specs/CONTRACT_REWRITE_DEVIATIONS.md"  # ZERO_VALUE constant + provenance register (public consensus values)
   "scripts/smoke_shield_sepolia.ts"  # Public Shield event topic0 constant (frozen ABI catalog value)
+  "lib/poseidon_bytecode.json"  # Generated public Poseidon library bytecode (round constants), not keys
+  "lib/bls/eip2537.ts"  # BLS12-381 base-field modulus (public curve constant)
+  "scripts/gen-poseidon-bytecode.mjs"  # BN254 scalar-field modulus used to regenerate main's Poseidon bytecode (public constant)
 )
 
 # Directories whose entire contents are known non-secret data: captured differential test vectors

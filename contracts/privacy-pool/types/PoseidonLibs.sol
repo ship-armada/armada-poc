@@ -5,7 +5,7 @@
 pragma solidity ^0.8.17;
 
 /// @title PoseidonT3
-/// @notice Two-input Poseidon hash over the BN254 scalar field (state width t = 3).
+/// @notice Two-input Poseidon hash over the BLS12-381 scalar field (state width t = 3).
 /// @dev Used for Merkle node hashing and other two-field digests. The function is
 ///      external to the library bytecode: at deploy time this library is linked against
 ///      a separately deployed Poseidon implementation, so the body below never runs in
@@ -18,7 +18,7 @@ library PoseidonT3 {
 }
 
 /// @title PoseidonT4
-/// @notice Three-input Poseidon hash over the BN254 scalar field (state width t = 4).
+/// @notice Three-input Poseidon hash over the BLS12-381 scalar field (state width t = 4).
 /// @dev Used for commitment hashing. Linking requirement identical to PoseidonT3.
 library PoseidonT4 {
     function poseidon(bytes32[3] memory input) public pure returns (bytes32) {

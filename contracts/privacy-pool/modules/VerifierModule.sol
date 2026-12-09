@@ -12,7 +12,7 @@ import "../types/SnarkTypes.sol";
 /// @notice Verification-key registry keyed by circuit shape (behavior spec section 9).
 ///         Groth16 proof checking itself runs on the router, not here.
 /// @dev The registry maps `(nullifierCount, commitmentCount)` to a `VerifyingKey`. A key is
-///      considered registered iff its `alpha1.x` coordinate is non-zero; any unregistered
+///      considered registered iff its `alpha1.x` coordinate (both words) is not all zero; any unregistered
 ///      shape reverts at verification time.
 ///
 ///      NOTE (spec OQ-2, resolved by D-17): proof verification lives only in the router's

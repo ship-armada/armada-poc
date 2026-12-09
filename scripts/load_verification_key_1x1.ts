@@ -37,7 +37,7 @@ async function main() {
 
   // Check if already loaded
   const existing = await privacyPool.getVerificationKey(1, 1);
-  if (existing.alpha1.x !== 0n) {
+  if ((existing.alpha1.x[0] | existing.alpha1.x[1]) !== 0n) {
     console.log("VK[1x1] is already loaded. Nothing to do.");
     return;
   }

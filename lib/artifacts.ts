@@ -7,6 +7,10 @@
 
 // Armada's own circuit artifacts (replaces unlicensed railgun-circuit-test-artifacts)
 import * as armadaArtifacts from './sdk/armada-artifacts';
+// BLS12-381 demo: point structs, the verifying-key struct and the snarkjs → EIP-2537 encoding live in
+// lib/bls/eip2537.ts.
+import { formatVKey, G1Point, G2Point, SolidityVerifyingKey } from './bls/eip2537';
+export type { G1Point, G2Point, SolidityVerifyingKey };
 
 export interface VKey {
   protocol: string;
@@ -23,25 +27,6 @@ export interface VKey {
 export interface ArtifactConfig {
   nullifiers: number;
   commitments: number;
-}
-
-export interface G1Point {
-  x: bigint;
-  y: bigint;
-}
-
-export interface G2Point {
-  x: [bigint, bigint];
-  y: [bigint, bigint];
-}
-
-export interface SolidityVerifyingKey {
-  artifactsIPFSHash: string;
-  alpha1: G1Point;
-  beta2: G2Point;
-  gamma2: G2Point;
-  delta2: G2Point;
-  ic: G1Point[];
 }
 
 /**
@@ -134,42 +119,15 @@ function getIPFSHash(nullifiers: number, commitments: number): string {
 }
 
 /**
- * Format verification key for Solidity contract
- *
- * The verification key format from snarkjs needs to be converted:
- * - G1 points: [x, y, z] -> { x: bigint, y: bigint } (z is always 1 in affine coords)
- * - G2 points: [[x0, x1], [y0, y1], [z0, z1]] -> { x: [x1, x0], y: [y1, y0] }
- *   Note: G2 point coordinates are swapped for Solidity's BN128 precompile
+ * Format a snarkjs BLS12-381 verification key for the PrivacyPool contract: EIP-2537 point layout,
+ * with beta, gamma and delta negated (see lib/bls/eip2537.ts).
  */
 export function formatVKeyForSolidity(
   vkey: VKey,
   nullifiers: number,
   commitments: number
 ): SolidityVerifyingKey {
-  return {
-    artifactsIPFSHash: getIPFSHash(nullifiers, commitments),
-    alpha1: {
-      x: BigInt(vkey.vk_alpha_1[0]),
-      y: BigInt(vkey.vk_alpha_1[1]),
-    },
-    beta2: {
-      // Note: coordinates are swapped for Solidity BN128 pairing
-      x: [BigInt(vkey.vk_beta_2[0][1]), BigInt(vkey.vk_beta_2[0][0])],
-      y: [BigInt(vkey.vk_beta_2[1][1]), BigInt(vkey.vk_beta_2[1][0])],
-    },
-    gamma2: {
-      x: [BigInt(vkey.vk_gamma_2[0][1]), BigInt(vkey.vk_gamma_2[0][0])],
-      y: [BigInt(vkey.vk_gamma_2[1][1]), BigInt(vkey.vk_gamma_2[1][0])],
-    },
-    delta2: {
-      x: [BigInt(vkey.vk_delta_2[0][1]), BigInt(vkey.vk_delta_2[0][0])],
-      y: [BigInt(vkey.vk_delta_2[1][1]), BigInt(vkey.vk_delta_2[1][0])],
-    },
-    ic: vkey.IC.map((icEl) => ({
-      x: BigInt(icEl[0]),
-      y: BigInt(icEl[1]),
-    })),
-  };
+  return formatVKey(vkey, getIPFSHash(nullifiers, commitments));
 }
 
 /**

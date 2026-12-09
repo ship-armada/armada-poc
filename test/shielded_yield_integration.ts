@@ -17,7 +17,7 @@ import { Contract, Signer } from "ethers";
 import * as fs from "fs";
 import * as path from "path";
 // @ts-ignore
-import { buildPoseidon } from "circomlibjs";
+import { buildPoseidon } from "../lib/bls/poseidon"; // BLS12-381 Poseidon (demo branch)
 
 const poseidonBytecode = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "lib", "poseidon_bytecode.json"), "utf-8")
@@ -29,7 +29,7 @@ import {
 } from "../lib/artifacts";
 
 const DOMAINS = { hub: 100 };
-const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+const SNARK_SCALAR_FIELD = 52435875175126190479447740508185965837690552500527637822603658699938581184513n /* BLS12-381 scalar field (demo branch) */;
 
 /**
  * Encode YieldAdaptParams - must match Solidity YieldAdaptParams.encode
@@ -262,7 +262,7 @@ describe("Shielded Yield (lendAndShield / redeemAndShield)", function () {
       opts.unshieldPreimage.value
     );
     return {
-      proof: { a: { x: 0, y: 0 }, b: { x: [0, 0], y: [0, 0] }, c: { x: 0, y: 0 } },
+      proof: { a: { x: [0, 0], y: [0, 0] }, b: { x: [0, 0, 0, 0], y: [0, 0, 0, 0] }, c: { x: [0, 0], y: [0, 0] } },
       merkleRoot: opts.merkleRoot,
       nullifiers: [opts.nullifier],
       commitments: [unshieldHash],
@@ -529,7 +529,7 @@ describe("Shielded Yield (lendAndShield / redeemAndShield)", function () {
       );
 
       const redeemTx = {
-        proof: { a: { x: 0, y: 0 }, b: { x: [0, 0], y: [0, 0] }, c: { x: 0, y: 0 } },
+        proof: { a: { x: [0, 0], y: [0, 0] }, b: { x: [0, 0, 0, 0], y: [0, 0, 0, 0] }, c: { x: [0, 0], y: [0, 0] } },
         merkleRoot: await privacyPool.merkleRoot(),
         nullifiers: [ethers.keccak256(ethers.toUtf8Bytes("null-redeem-1"))],
         commitments: [unshieldHash],
@@ -646,7 +646,7 @@ describe("Shielded Yield (lendAndShield / redeemAndShield)", function () {
         shares
       );
       const redeemTx = {
-        proof: { a: { x: 0, y: 0 }, b: { x: [0, 0], y: [0, 0] }, c: { x: 0, y: 0 } },
+        proof: { a: { x: [0, 0], y: [0, 0] }, b: { x: [0, 0, 0, 0], y: [0, 0, 0, 0] }, c: { x: [0, 0], y: [0, 0] } },
         merkleRoot: await privacyPool.merkleRoot(),
         nullifiers: [ethers.keccak256(ethers.toUtf8Bytes("null-redeem-fee-1"))],
         commitments: [unshieldHash],
@@ -772,7 +772,7 @@ describe("Shielded Yield (lendAndShield / redeemAndShield)", function () {
         shares
       );
       const redeemTx = {
-        proof: { a: { x: 0, y: 0 }, b: { x: [0, 0], y: [0, 0] }, c: { x: 0, y: 0 } },
+        proof: { a: { x: [0, 0], y: [0, 0] }, b: { x: [0, 0, 0, 0], y: [0, 0, 0, 0] }, c: { x: [0, 0], y: [0, 0] } },
         merkleRoot: await privacyPool.merkleRoot(),
         nullifiers: [ethers.keccak256(ethers.toUtf8Bytes("null-redeem-mm-1"))],
         commitments: [unshieldHash],
@@ -855,7 +855,7 @@ describe("Shielded Yield (lendAndShield / redeemAndShield)", function () {
         shares
       );
       const redeemTx = {
-        proof: { a: { x: 0, y: 0 }, b: { x: [0, 0], y: [0, 0] }, c: { x: 0, y: 0 } },
+        proof: { a: { x: [0, 0], y: [0, 0] }, b: { x: [0, 0, 0, 0], y: [0, 0, 0, 0] }, c: { x: [0, 0], y: [0, 0] } },
         merkleRoot: await privacyPool.merkleRoot(),
         nullifiers: [ethers.keccak256(ethers.toUtf8Bytes(`null-redeem-${seed}`))],
         commitments: [unshieldHash],

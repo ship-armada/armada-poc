@@ -6,6 +6,8 @@
 
 > **How this document was produced.** Every fact below is a *behavioral* fact extracted from Armada's own deployed-source tree (`contracts/privacy-pool/`), from Armada's circuit specification (`armada-circuits/docs/SPEC.md`, `docs/PRIMITIVES.md`), and from Armada's formal fee model (`armada-lean/ArmadaLean/Fee.lean`). Prose was written fresh from observed behavior. An implementer following this document should never need any other source.
 
+> **BLS12-381 demo branch (`feature/674-bls12-381-demo`, #674; never merged to `main`).** On this branch the proof system is Groth16 over **BLS12-381** with Jubjub EdDSA, verified through the EIP-2537 precompiles. The rows and sections below that depend on the curve describe this branch: `SNARK_SCALAR_FIELD` and `ZERO_VALUE` (§2), the Poseidon parameters (§2.1), the point and key structs (§3), the "key set" sentinel (§5.6, §9) and the `Snark` library (§10.5). Everything else is unchanged. Field-level values are pinned by armada-circuits `docs/BLS_PRIMITIVES.md` (branch `feature/bls12-381`).
+
 > **Conformance language.** "MUST / MUST NOT / SHOULD" are normative. Anything marked **OQ-n** is an open question pending a team decision (§13) — implement to the *current* behavior described, but flag the call site.
 
 ---
@@ -54,8 +56,8 @@ Out of scope for this document: `PrivacyPoolClient` (client-chain contract), CCT
 
 | Name | Value | Notes |
 |---|---|---|
-| `SNARK_SCALAR_FIELD` | `21888242871839275222246405745257275088548364400416034343698204186575808495617` | BN254 scalar field order. All field-valued inputs must be `<` this. |
-| `ZERO_VALUE` | `0x0488f89b25bc7011eaf6a5edce71aeafb9fe706faa3c0a5cd9cbe868ae3b9ffc` (decimal `2051258411002736885948763699317990061539314419500486054347250703186609807356`) | Level-0 zero leaf of the Merkle tree. **This exact value is a consensus fact** — the tree's empty root and every zero node derive from it. Its derivation is recorded in the deviation register (D-1); implementations MUST hard-code the value above. |
+| `SNARK_SCALAR_FIELD` | `52435875175126190479447740508185965837690552500527637822603658699938581184513` | BLS12-381 scalar field order. All field-valued inputs must be `<` this. (`main`, BN254: `21888242871839275222246405745257275088548364400416034343698204186575808495617`.) |
+| `ZERO_VALUE` | decimal `15280111851394372073240240426903849489493855120220951262838204562975454109694` (`keccak256("Railgun") mod r`) | Level-0 zero leaf of the Merkle tree. **This exact value is a consensus fact** — the tree's empty root and every zero node derive from it. Its derivation is recorded in the deviation register (D-1); implementations MUST hard-code the value above. (`main`, BN254: decimal `2051258411002736885948763699317990061539314419500486054347250703186609807356`.) |
 | `TREE_DEPTH` | `16` | Binary tree; 65,536 (`2**16`) leaves per tree. |
 | `BASIS_POINTS` | `10000` | Fee denominator (module-private constant in ShieldModule). |
 | `CCTPFinality.FAST` | `1000` (uint32) | CCTP V2 "confirmed" finality threshold. |
@@ -63,7 +65,7 @@ Out of scope for this document: `PrivacyPoolClient` (client-chain contract), CCT
 
 ### 2.1 Hash functions
 
-- **Poseidon over BN254 scalar field**, circomlib parameters (α = 5). Two arities are used, exposed as bytecode-deployed libraries:
+- **Poseidon over the BLS12-381 scalar field**, circomlib conventions (α = 5, R_F = 8, per-width R_P; constants from armada-circuits `bls/params/poseidon-bls12-381.json`, bytecode from `scripts/gen-poseidon-bytecode.mjs`). Two arities are used, exposed as bytecode-deployed libraries:
   - `PoseidonT3.poseidon(bytes32[2])` — 2-input hash (t = 3): Merkle node hash, nullifier, NPK components.
   - `PoseidonT4.poseidon(bytes32[3])` — 3-input hash (t = 4): commitment hash.
 - `keccak256` is used only for `boundParamsHash`, non-ERC20 token IDs, and the (now hard-coded) `ZERO_VALUE` constant.
@@ -123,16 +125,16 @@ All types below are ABI-pinned. Field names, types, and **order** MUST be preser
 enum TokenType { ERC20, ERC721, ERC1155 }              // uint8: 0, 1, 2
 enum UnshieldType { NONE, NORMAL, REDIRECT }           // uint8: 0, 1, 2
 
-struct G1Point { uint256 x; uint256 y; }
-struct G2Point { uint256[2] x; uint256[2] y; }         // FQ2 element encoding: X[0] * z + X[1]
-struct SnarkProof { G1Point a; G2Point b; G1Point c; } // Groth16 proof
+struct G1Point { uint256[2] x; uint256[2] y; }         // EIP-2537 layout: each Fp coordinate = [hi, lo] (64-byte big-endian)
+struct G2Point { uint256[4] x; uint256[4] y; }         // Fp2 coordinate = [c0.hi, c0.lo, c1.hi, c1.lo] (c0 first)
+struct SnarkProof { G1Point a; G2Point b; G1Point c; } // Groth16 proof (abi.encode = 512 bytes of precompile input)
 
 struct VerifyingKey {
     string artifactsIPFSHash;   // informational; not used by verification logic
     G1Point alpha1;
-    G2Point beta2;
-    G2Point gamma2;
-    G2Point delta2;
+    G2Point beta2Neg;           // beta, gamma, delta stored negated:
+    G2Point gamma2Neg;          //   e(A,B) * e(alpha1,-beta) * e(vkX,-gamma) * e(C,-delta) == 1
+    G2Point delta2Neg;
     G1Point[] ic;               // length must equal (#public inputs + 1) for the circuit shape
 }
 
@@ -343,7 +345,7 @@ Plus all auto-generated storage getters listed in §4.
 ### 5.6 `verify` semantics (router — normative)
 
 1. `N = nullifiers.length`, `M = commitments.length`. Load `verificationKeys[N][M]`.
-2. `require(key.alpha1.x != 0, "PrivacyPool: Verification key not set")`.
+2. `require(key.alpha1.x[0] | key.alpha1.x[1] != 0, "PrivacyPool: Verification key not set")`.
 3. Build the public-input vector per §2.3.
 4. Return `Snark.verify(key, proof, inputs)` (Groth16 pairing check, §10.5).
 
@@ -538,7 +540,7 @@ For each nullifier `n`: `require(!nullifiers[boundParams.treeNumber][n], "Transa
 ### 9.2 VK registry semantics
 
 - Keys are indexed by circuit shape `(nullifierCount, commitmentCount)` taken from the transaction's array lengths.
-- A key is considered "set" iff `alpha1.x != 0`.
+- A key is considered "set" iff `alpha1.x` (both words) is not all zero.
 - Any unregistered shape reverts at verification time.
 - `VerifyingKey.artifactsIPFSHash` is informational; `ic` length must equal `3 + N + M` (public inputs `2 + N + M`, plus one) for the Groth16 check to be well-formed.
 
@@ -557,8 +559,8 @@ For each nullifier `n`: `require(!nullifiers[boundParams.treeNumber][n], "Transa
 | Burn message V2 decoding | fixed-offset decoding of `amount` (offset in the burn-message body), `feeExecuted`, `hookData`; reverts `"BurnMessageV2: message too short"` below minimum length | Layout must match Circle's MessageTransmitterV2 byte-for-byte. |
 | `IArmadaFeeModule` (`feeModule`) | `calculateShieldFee(address integrator, uint256 amount) returns (uint256 armadaTake, uint256 integratorFee, uint256 totalFee)` (view); `recordShieldFee(address asset, address integrator, uint256 amount, uint256 armadaTakePaid, uint256 integratorFeePaid)` | `totalFee == armadaTake + integratorFee`, `integratorFee == 0` without an integrator, and `totalFee ≤ 15%` of `amount`: enforced by the pool, which reverts otherwise (D-27); `recordShieldFee` accepts the pool as an authorized caller. See `specs/FEE_STRUCTURE.md`. |
 | `IShieldPauseController` (`shieldPauseContract`) | `shieldsPaused()`, `withdrawOnlyMode()`, `emergencyPaused()` (all view) | `address(0)` disables all three checks. |
-| Poseidon libraries | `PoseidonT3.poseidon(bytes32[2])`, `PoseidonT4.poseidon(bytes32[3])` (pure) | Bytecode-generated circomlib-compatible Poseidon over BN254; must reproduce identical digests. |
-| `Snark` library | `verify(VerifyingKey, SnarkProof, uint256[] inputs) returns (bool)` | Groth16 over BN254 via `ecAdd`/`ecMul`/`ecPairing` precompiles; reverts `"Snark: Input > SNARK_SCALAR_FIELD"` if any input ≥ field; `ic` length must equal `inputs.length + 1`; returns the pairing-check boolean. |
+| Poseidon libraries | `PoseidonT3.poseidon(bytes32[2])`, `PoseidonT4.poseidon(bytes32[3])` (pure) | Bytecode generated by `scripts/gen-poseidon-bytecode.mjs` (circomlibjs generator, BLS12-381 parameters); must reproduce the armada-circuits reference digests. |
+| `Snark` library | `verify(VerifyingKey, SnarkProof, uint256[] inputs) returns (bool)` | Groth16 over BLS12-381 via the EIP-2537 `G1MSM` (0x0c), `G1ADD` (0x0b) and `PAIRING_CHECK` (0x0f) precompiles, each called with only its EIP-2537 gas price; reverts `"Snark: Input > SNARK_SCALAR_FIELD"` if any input ≥ field (G1MSM does not reduce scalars); `ic` length must equal `inputs.length + 1`; reverts on any precompile failure (off-curve / non-subgroup point, bad encoding); returns the pairing-check boolean. |
 | `IERC20` + SafeERC20 | `transferFrom`, `transfer`, `approve`, `balanceOf` | USDC (6-decimals, no fee-on-transfer) is the only token exercised end-to-end; arbitrary ERC20 shields are accepted by the code paths. |
 
 ---

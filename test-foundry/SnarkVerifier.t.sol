@@ -1,5 +1,5 @@
-// ABOUTME: Unit tests for the Groth16 verifier (Snark library) against a real Armada proof fixture:
-// ABOUTME: valid proofs verify (library and router); altered proofs, inputs and bound params are rejected (#604).
+// ABOUTME: Unit tests for the BLS12-381 Groth16 verifier (Snark library, EIP-2537) against a real Armada proof fixture:
+// ABOUTME: valid proofs verify (library and router); altered proofs, inputs and bound params are rejected (#604, #674).
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.17;
 
@@ -23,10 +23,6 @@ contract SnarkHarness {
     {
         return Snark.verify(vk, proof, inputs);
     }
-
-    function negate(G1Point memory point) external pure returns (G1Point memory) {
-        return Snark.negate(point);
-    }
 }
 
 /// @title SnarkVerifierTest
@@ -35,8 +31,14 @@ contract SnarkHarness {
 ///      from a deployed pool and the public inputs assembled as PrivacyPool.verify does. It was
 ///      checked on-chain (with proof verification on) when captured by scripts/capture/capture-snark-fixture.ts.
 contract SnarkVerifierTest is Test {
-    uint256 internal constant PRIME_Q =
-        21888242871839275222246405745257275088696311157297823662689037894645226208583;
+    /// @dev The BLS12-381 G1 generator in EIP-2537 [hi, lo] layout: a valid subgroup point that is
+    ///      not part of the fixture's proof or key.
+    function _g1Generator() internal pure returns (G1Point memory) {
+        return G1Point(
+            [uint256(31827880280837800241567138048534752271), 88385725958748408079899006800036250932223001591707578097800747617502997169851],
+            [uint256(11568204302792691131076548377920244452), 114417265404584670498511149331300188430316142484413708742216858159411894806497]
+        );
+    }
 
     SnarkHarness internal harness;
     /// @dev abi.encode(VerifyingKey, SnarkProof, uint256[]) from the fixture. Kept encoded because
@@ -58,9 +60,9 @@ contract SnarkVerifierTest is Test {
     // Valid proof
     // ══════════════════════════════════════════════════════════════════════
 
-    /// @dev WHY: the baseline — a real proof from the deployed circuits verifies. This pins the G2
-    ///      limb order and pairing packing used by the stored keys, the SDK's proof formatting and
-    ///      `pairing()`; if any of them disagreed, no real proof would verify.
+    /// @dev WHY: the baseline — a real proof from the BLS12-381 circuits verifies. This pins the
+    ///      EIP-2537 encoding (Fp hi/lo words, Fp2 c0-then-c1), the negated G2 key elements and the
+    ///      G1MSM/pairing packing; if any of them disagreed, no real proof would verify.
     function test_realProofVerifies() public view {
         (VerifyingKey memory vk, SnarkProof memory proof, uint256[] memory inputs) = _load();
         assertEq(inputs.length, 5, "1x2 has 5 public inputs");
@@ -86,7 +88,7 @@ contract SnarkVerifierTest is Test {
     function test_replacedProofPointRejected() public view {
         (VerifyingKey memory vk, SnarkProof memory proof, uint256[] memory inputs) = _load();
         SnarkProof memory forged = proof;
-        forged.c = G1Point(1, 2); // the BN254 G1 generator
+        forged.c = _g1Generator();
         assertFalse(harness.verify(vk, forged, inputs), "proof with replaced C verified");
     }
 
@@ -103,28 +105,63 @@ contract SnarkVerifierTest is Test {
     function test_proofRejectedUnderAlteredKey() public view {
         (VerifyingKey memory vk, SnarkProof memory proof, uint256[] memory inputs) = _load();
         VerifyingKey memory altered = vk;
-        altered.alpha1 = G1Point(1, 2);
+        altered.alpha1 = _g1Generator();
         assertFalse(harness.verify(altered, proof, inputs), "proof verified under altered key");
     }
 
-    /// @dev WHY: an off-curve A is caught by `negate` instead of reaching the precompile.
+    /// @dev WHY: an off-curve A must be rejected by the pairing precompile's curve check, and the
+    ///      verifier must revert rather than return a result computed from an invalid point.
     function test_offCurveProofPointReverts() public {
         (VerifyingKey memory vk, SnarkProof memory proof, uint256[] memory inputs) = _load();
         SnarkProof memory forged = proof;
-        forged.a.y = addmod(forged.a.y, 1, PRIME_Q);
-        vm.expectRevert("Snark: Point not on curve");
+        forged.a.y[1] = forged.a.y[1] ^ 1;
+        vm.expectRevert("Snark: pairing precompile failed");
         harness.verify(vk, forged, inputs);
     }
 
-    /// @dev WHY: G2 coordinates with their limbs swapped are not a valid G2 point; the pairing
-    ///      precompile rejects it and the verifier must revert rather than return true.
+    /// @dev WHY: G2 coordinates with c0 and c1 swapped (the BN254/EIP-197 order) are not a valid
+    ///      BLS12-381 G2 point; the precompile rejects it and the verifier must revert.
     function test_swappedG2LimbsRevert() public {
         (VerifyingKey memory vk, SnarkProof memory proof, uint256[] memory inputs) = _load();
         SnarkProof memory forged = proof;
-        (forged.b.x[0], forged.b.x[1]) = (proof.b.x[1], proof.b.x[0]);
-        (forged.b.y[0], forged.b.y[1]) = (proof.b.y[1], proof.b.y[0]);
+        forged.b.x = [proof.b.x[2], proof.b.x[3], proof.b.x[0], proof.b.x[1]];
+        forged.b.y = [proof.b.y[2], proof.b.y[3], proof.b.y[0], proof.b.y[1]];
         vm.expectRevert("Snark: pairing precompile failed");
         harness.verify(vk, forged, inputs);
+    }
+
+    /// @dev WHY: EIP-2537 requires the top 16 bytes of each 64-byte coordinate to be zero; a set
+    ///      padding bit must be rejected, not silently truncated into a different point.
+    function test_nonZeroCoordinatePaddingReverts() public {
+        (VerifyingKey memory vk, SnarkProof memory proof, uint256[] memory inputs) = _load();
+        SnarkProof memory forged = proof;
+        forged.a.x[0] = forged.a.x[0] | (uint256(1) << 200);
+        vm.expectRevert("Snark: pairing precompile failed");
+        harness.verify(vk, forged, inputs);
+    }
+
+    /// @dev WHY: a failed precompile call burns all gas forwarded to it, so the verifier forwards
+    ///      only each precompile's price. A malformed proof must fail cheaply instead of consuming
+    ///      the caller's whole gas limit.
+    function test_malformedProofFailsCheaply() public {
+        (VerifyingKey memory vk, SnarkProof memory proof, uint256[] memory inputs) = _load();
+        SnarkProof memory forged = proof;
+        forged.a.y[1] = forged.a.y[1] ^ 1;
+        uint256 before = gasleft();
+        try harness.verify{ gas: 5_000_000 }(vk, forged, inputs) returns (bool) {
+            fail();
+        } catch {}
+        assertLt(before - gasleft(), 1_000_000, "malformed proof consumed too much gas");
+    }
+
+    /// @dev WHY: G1MSM does not reduce scalars, so an input equal to a valid one plus r would give
+    ///      the same group element; the range check must reject it before the precompile.
+    function test_inputAliasedByFieldOrderReverts() public {
+        (VerifyingKey memory vk, SnarkProof memory proof, uint256[] memory inputs) = _load();
+        uint256[] memory bad = inputs;
+        bad[0] = inputs[0] + SNARK_SCALAR_FIELD;
+        vm.expectRevert("Snark: Input > SNARK_SCALAR_FIELD");
+        harness.verify(vk, proof, bad);
     }
 
     // ══════════════════════════════════════════════════════════════════════
@@ -154,37 +191,6 @@ contract SnarkVerifierTest is Test {
         for (uint256 i = 0; i < inputs.length; i++) long_[i] = inputs[i];
         vm.expectRevert("Snark: IC length does not match input count");
         harness.verify(vk, proof, long_);
-    }
-
-    // ══════════════════════════════════════════════════════════════════════
-    // negate()
-    // ══════════════════════════════════════════════════════════════════════
-
-    /// @dev WHY: negation of a valid point is (x, q - y).
-    function test_negateValidPoint() public view {
-        G1Point memory n = harness.negate(G1Point(1, 2));
-        assertEq(n.x, 1);
-        assertEq(n.y, PRIME_Q - 2);
-    }
-
-    /// @dev WHY: the point at infinity is encoded as (0, 0) and negates to itself.
-    function test_negatePointAtInfinity() public view {
-        G1Point memory n = harness.negate(G1Point(0, 0));
-        assertEq(n.x, 0);
-        assertEq(n.y, 0);
-    }
-
-    function test_negateOffCurveReverts() public {
-        vm.expectRevert("Snark: Point not on curve");
-        harness.negate(G1Point(1, 3));
-    }
-
-    /// @dev WHY: coordinates must be canonical base-field elements; x + q would otherwise alias x.
-    function test_negateOutsideBaseFieldReverts() public {
-        vm.expectRevert("Snark: Point outside base field");
-        harness.negate(G1Point(1 + PRIME_Q, 2));
-        vm.expectRevert("Snark: Point outside base field");
-        harness.negate(G1Point(1, 2 + PRIME_Q));
     }
 }
 

@@ -79,9 +79,9 @@ contract OnlyDelegatecallTest is Test {
         });
 
         SnarkProof memory proof = SnarkProof({
-            a: G1Point(0, 0),
-            b: G2Point([uint256(0), 0], [uint256(0), 0]),
-            c: G1Point(0, 0)
+            a: G1Point([uint256(0), 0], [uint256(0), 0]),
+            b: G2Point([uint256(0), 0, 0, 0], [uint256(0), 0, 0, 0]),
+            c: G1Point([uint256(0), 0], [uint256(0), 0])
         });
 
         CommitmentPreimage memory unshieldPreimage = CommitmentPreimage({
@@ -154,9 +154,9 @@ contract OnlyDelegatecallTest is Test {
         });
 
         SnarkProof memory proof = SnarkProof({
-            a: G1Point(0, 0),
-            b: G2Point([uint256(0), 0], [uint256(0), 0]),
-            c: G1Point(0, 0)
+            a: G1Point([uint256(0), 0], [uint256(0), 0]),
+            b: G2Point([uint256(0), 0, 0, 0], [uint256(0), 0, 0, 0]),
+            c: G1Point([uint256(0), 0], [uint256(0), 0])
         });
 
         CommitmentPreimage memory unshieldPreimage = CommitmentPreimage({

@@ -95,7 +95,7 @@ async function main() {
   console.log('\nVerifying on-chain verification keys...');
   for (const [n, m] of [[1, 1], [1, 2], [2, 2]]) {
     const vkey = await privacyPool.getVerificationKey(n, m);
-    if (vkey.alpha1.x === 0n) {
+    if ((vkey.alpha1.x[0] | vkey.alpha1.x[1]) === 0n) {
       throw new Error(`VK not set for ${n}x${m}. Run setup:sepolia first.`);
     }
     console.log(`  ✓ ${n}x${m} vkey registered`);

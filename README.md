@@ -162,9 +162,9 @@ This ensures the dashboard shows accurate yield even though yield accrues passiv
 
 | Component | Implementation |
 |-----------|----------------|
-| Hash Function | Poseidon (BN254 curve) |
-| Signatures | EdDSA over BabyJubJub curve |
-| ZK Proofs | Groth16 SNARKs via snarkjs |
+| Hash Function | Poseidon (BN254 scalar field on `main`; BLS12-381 on the `feature/674-bls12-381-demo` branch) |
+| Signatures | EdDSA over BabyJubJub (`main`); EdDSA over Jubjub on the BLS12-381 demo branch |
+| ZK Proofs | Groth16 SNARKs via snarkjs (BN254 on `main`; BLS12-381 + EIP-2537 precompiles on the demo branch) |
 | Merkle Tree | Incremental Poseidon tree (depth 16) |
 | Commitments | `Poseidon(npk, token, value)` |
 | Nullifiers | `Poseidon(nullifyingKey, leafIndex)` |

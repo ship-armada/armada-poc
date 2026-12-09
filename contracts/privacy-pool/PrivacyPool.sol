@@ -517,8 +517,8 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
         // Retrieve verification key for this circuit configuration
         VerifyingKey memory verifyingKey = verificationKeys[nullifiersLength][commitmentsLength];
 
-        // Check if verifying key is set (alpha1.x == 0 means not set)
-        require(verifyingKey.alpha1.x != 0, "PrivacyPool: Verification key not set");
+        // Check if verifying key is set (an all-zero alpha1.x means not set)
+        require(verifyingKey.alpha1.x[0] | verifyingKey.alpha1.x[1] != 0, "PrivacyPool: Verification key not set");
 
         // Construct public inputs array
         // Format: [merkleRoot, boundParamsHash, nullifiers..., commitments...]

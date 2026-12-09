@@ -128,10 +128,10 @@ async function main() {
   const shapes = [[1, 1], [1, 2], [2, 2], [3, 2]];
   for (const [n, m] of shapes) {
     const vkey = await privacyPool.getVerificationKey(n, m);
-    if (vkey.alpha1.x === 0n) {
+    if ((vkey.alpha1.x[0] | vkey.alpha1.x[1]) === 0n) {
       throw new Error(`VK not set for ${n}x${m}`);
     }
-    console.log(`  ✓ ${n}x${m} vkey registered (alpha1.x = ${vkey.alpha1.x.toString().slice(0, 20)}...)`);
+    console.log(`  ✓ ${n}x${m} vkey registered (alpha1.x.lo = ${vkey.alpha1.x[1].toString().slice(0, 20)}...)`);
   }
 
   // Verify SNARK verification is enabled (not testing mode)

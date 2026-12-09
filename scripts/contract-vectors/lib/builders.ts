@@ -9,8 +9,7 @@
 
 import { ethers } from "hardhat";
 import { Signer } from "ethers";
-// @ts-ignore - circomlibjs has no bundled types (same pattern as test/privacy_pool_integration.ts)
-import { buildPoseidon } from "circomlibjs";
+import { buildPoseidon } from "../../../lib/bls/poseidon"; // BLS12-381 Poseidon (demo branch)
 import { d32, d32Field, SNARK_SCALAR_FIELD } from "./util";
 
 export const UnshieldType = { NONE: 0, NORMAL: 1, REDIRECT: 2 } as const;
@@ -73,12 +72,12 @@ export function makeShieldRequest(
 // ── Transaction ──────────────────────────────────────────────────────────────
 
 const DUMMY_PROOF = {
-  a: { x: 0, y: 0 },
+  a: { x: [0, 0], y: [0, 0] },
   b: {
-    x: [0, 0],
-    y: [0, 0],
+    x: [0, 0, 0, 0],
+    y: [0, 0, 0, 0],
   },
-  c: { x: 0, y: 0 },
+  c: { x: [0, 0], y: [0, 0] },
 };
 
 export interface TransactionSpec {

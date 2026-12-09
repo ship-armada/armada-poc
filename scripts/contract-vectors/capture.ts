@@ -351,10 +351,10 @@ async function main() {
 
   const dummyVk = {
     artifactsIPFSHash: "QmPOC_capture_9x9",
-    alpha1: { x: 1, y: 2 },
-    beta2: { x: [1, 2], y: [3, 4] },
-    gamma2: { x: [5, 6], y: [7, 8] },
-    delta2: { x: [9, 10], y: [11, 12] },
+    alpha1: { x: [0, 1], y: [0, 2] },
+    beta2Neg: { x: [0, 1, 0, 2], y: [0, 3, 0, 4] },
+    gamma2Neg: { x: [0, 5, 0, 6], y: [0, 7, 0, 8] },
+    delta2Neg: { x: [0, 9, 0, 10], y: [0, 11, 0, 12] },
     ic: Array.from({ length: 21 }, (_, i) => ({ x: i + 1, y: i + 2 })), // 3 + 9 + 9 public inputs + 1
   };
   await recorder.capture({
@@ -368,7 +368,7 @@ async function main() {
     calldata: poolIface.encodeFunctionData("setVerificationKey", [9, 9, dummyVk]),
     decodedCall: { function: "setVerificationKey", args: { n: 9, m: 9, key: dummyVk } },
     postReads: [
-      { key: "pool.getVerificationKey(9,9).alpha1.x", read: async () => (await pool.getVerificationKey(9, 9)).alpha1.x },
+      { key: "pool.getVerificationKey(9,9).alpha1.x", read: async () => (await pool.getVerificationKey(9, 9)).alpha1.x[1] },
     ],
   });
 

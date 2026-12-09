@@ -17,8 +17,7 @@ import { ethers } from "hardhat";
 import { Contract, Signer } from "ethers";
 import * as fs from "fs";
 import * as path from "path";
-// @ts-ignore - circomlibjs doesn't have types
-import { buildPoseidon } from "circomlibjs";
+import { buildPoseidon } from "../lib/bls/poseidon"; // BLS12-381 Poseidon (demo branch)
 
 // Load Poseidon bytecode for deployment
 const poseidonBytecode = JSON.parse(
@@ -315,9 +314,9 @@ describe("Privacy Pool Integration", function () {
       // TokenData { tokenType: TokenType, tokenAddress: address, tokenSubID: uint256 }
       // ShieldCiphertext { encryptedBundle: bytes32[3], shieldKey: bytes32 }
 
-      // npk must be < SNARK_SCALAR_FIELD (21888242871839275222246405745257275088548364400416034343698204186575808495617)
+      // npk must be < SNARK_SCALAR_FIELD (52435875175126190479447740508185965837690552500527637822603658699938581184513)
       // Use a simple value that's definitely in range
-      const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+      const SNARK_SCALAR_FIELD = 52435875175126190479447740508185965837690552500527637822603658699938581184513n /* BLS12-381 scalar field (demo branch) */;
       const rawNpk = BigInt(ethers.keccak256(ethers.toUtf8Bytes("alice-npk")));
       const validNpk = rawNpk % SNARK_SCALAR_FIELD;
       const npk = ethers.zeroPadValue(ethers.toBeHex(validNpk), 32);
@@ -386,7 +385,7 @@ describe("Privacy Pool Integration", function () {
 
       // Create shield parameters. The npk must be inside the SNARK field: the client rejects
       // anything else before burning, since the hub could never deliver it (#607).
-      const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+      const SNARK_SCALAR_FIELD = 52435875175126190479447740508185965837690552500527637822603658699938581184513n /* BLS12-381 scalar field (demo branch) */;
       const rawNpk = BigInt(ethers.keccak256(ethers.toUtf8Bytes("alice-note-key")));
       const npk = ethers.zeroPadValue(ethers.toBeHex(rawNpk % SNARK_SCALAR_FIELD), 32);
       const encryptedBundle: [string, string, string] = [
@@ -438,7 +437,7 @@ describe("Privacy Pool Integration", function () {
       await clientUsdc.connect(alice).approve(clientAddress, SHIELD_AMOUNT);
 
       // Create shield parameters
-      const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+      const SNARK_SCALAR_FIELD = 52435875175126190479447740508185965837690552500527637822603658699938581184513n /* BLS12-381 scalar field (demo branch) */;
       const rawNpk = BigInt(ethers.keccak256(ethers.toUtf8Bytes("alice-cctp-fee-note")));
       const validNpk = rawNpk % SNARK_SCALAR_FIELD;
       const npk = ethers.zeroPadValue(ethers.toBeHex(validNpk), 32);
@@ -530,7 +529,7 @@ describe("Privacy Pool Integration", function () {
       await hubUsdc.mint(aliceAddress, SHIELD_AMOUNT);
       await hubUsdc.connect(alice).approve(privacyPoolAddress, SHIELD_AMOUNT);
 
-      const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+      const SNARK_SCALAR_FIELD = 52435875175126190479447740508185965837690552500527637822603658699938581184513n /* BLS12-381 scalar field (demo branch) */;
       const rawNpk = BigInt(ethers.keccak256(ethers.toUtf8Bytes("alice-unshield-test-npk")));
       const validNpk = rawNpk % SNARK_SCALAR_FIELD;
       const npk = ethers.zeroPadValue(ethers.toBeHex(validNpk), 32);
@@ -586,9 +585,9 @@ describe("Privacy Pool Integration", function () {
       // Construct the Transaction struct
       const transaction = {
         proof: {
-          a: { x: 0, y: 0 },
-          b: { x: [0, 0], y: [0, 0] },
-          c: { x: 0, y: 0 },
+          a: { x: [0, 0], y: [0, 0] },
+          b: { x: [0, 0, 0, 0], y: [0, 0, 0, 0] },
+          c: { x: [0, 0], y: [0, 0] },
         },
         merkleRoot: merkleRoot,
         nullifiers: [nullifier],
@@ -666,7 +665,7 @@ describe("Privacy Pool Integration", function () {
     // arbitrary source contracts are accepted. Legitimate flows are covered by the tests above; these
     // exercise the rejection paths.
     const SRC_AUTH_AMOUNT = ethers.parseUnits("10", 6);
-    const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+    const SNARK_SCALAR_FIELD = 52435875175126190479447740508185965837690552500527637822603658699938581184513n /* BLS12-381 scalar field (demo branch) */;
     const clientBytes32 = () => ethers.zeroPadValue(clientAddress, 32);
 
     // Produce a genuine cross-chain shield message from the client pool. Its burn messageSender is the
@@ -767,12 +766,12 @@ describe("Privacy Pool Integration", function () {
   describe("Verification Keys", function () {
     it("should have verification keys loaded", async function () {
       // Check that verification keys are set for common circuit configurations
-      // A key is set if alpha1.x != 0
+      // A key is set if alpha1.x (two EIP-2537 words) is not all zero
       const key1x2 = await privacyPool.getVerificationKey(1, 2);
-      expect(key1x2.alpha1.x).to.not.equal(0n);
+      expect(key1x2.alpha1.x[0] | key1x2.alpha1.x[1]).to.not.equal(0n);
 
       const key2x2 = await privacyPool.getVerificationKey(2, 2);
-      expect(key2x2.alpha1.x).to.not.equal(0n);
+      expect(key2x2.alpha1.x[0] | key2x2.alpha1.x[1]).to.not.equal(0n);
     });
 
     it("should have proof verification switched back on", async function () {

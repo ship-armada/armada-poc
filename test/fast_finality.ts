@@ -6,8 +6,7 @@ import { ethers } from "hardhat";
 import { Contract, Signer } from "ethers";
 import * as fs from "fs";
 import * as path from "path";
-// @ts-ignore - circomlibjs doesn't have types
-import { buildPoseidon } from "circomlibjs";
+import { buildPoseidon } from "../lib/bls/poseidon"; // BLS12-381 Poseidon (demo branch)
 
 // Load Poseidon bytecode for deployment
 const poseidonBytecode = JSON.parse(
@@ -247,7 +246,7 @@ describe("CCTP V2 Fast Finality", function () {
 
   // Helper: create valid shield parameters
   function makeShieldParams(seed: string) {
-    const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+    const SNARK_SCALAR_FIELD = 52435875175126190479447740508185965837690552500527637822603658699938581184513n /* BLS12-381 scalar field (demo branch) */;
     const rawNpk = BigInt(ethers.keccak256(ethers.toUtf8Bytes(seed)));
     const validNpk = rawNpk % SNARK_SCALAR_FIELD;
     return {

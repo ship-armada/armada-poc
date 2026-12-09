@@ -56,14 +56,14 @@ async function main(): Promise<void> {
   // ABI is the right typing here — same pattern as `load_verification_key_1x1.ts`.
   const pool = await ethers.getContractAt("PrivacyPool", privacyPoolAddr, signer);
 
-  // Pre-scan: which pairs already have a vkey? `alpha1.x === 0` is the same sentinel the
+  // Pre-scan: which pairs already have a vkey? An all-zero `alpha1.x` is the same sentinel the
   // contract's `require` uses for "not set". Use a fresh provider call per pair (cheap) so
   // a partially-applied state from a prior run is detected accurately.
   const toRegister: ArtifactConfig[] = [];
   console.log("\n[1/2] Checking current on-chain state...");
   for (const cfg of TESTING_ARTIFACT_CONFIGS) {
     const existing = await pool.getVerificationKey(cfg.nullifiers, cfg.commitments);
-    if (existing.alpha1.x === 0n) {
+    if ((existing.alpha1.x[0] | existing.alpha1.x[1]) === 0n) {
       toRegister.push(cfg);
       console.log(`  (${cfg.nullifiers}x${cfg.commitments}) — NOT registered, will set`);
     } else {

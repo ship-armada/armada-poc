@@ -428,6 +428,26 @@ Can start once M1 has frozen the vectors; the end-to-end prove step needs M2.
 
 **Exit:** the steps above have succeeded on Sepolia, with Etherscan links recorded.
 
+**M6 results (2026-12-09): done.** POC `8f01b917` (pushed). Instance `bls1`: Ethereum Sepolia hub plus an OP Sepolia client.
+- **Deployed with `ARMADA_DEPLOYMENTS_DIR=deployments/instances/bls1`, `CLIENT_COUNT=1`.** This is a new override honoured by `scripts/deploy-utils.ts`, `deploy_faucet.ts` and the relayer (`relayer/lib/deployments-dir.ts`). The committed Sepolia manifests are untouched; the manifests live in the gitignored instance dir (copy in workspace `.context/bls1-manifests/`).
+- **Deploy order:** CCTP config (hub + client), governance, privacy pool with all 19 BLS12-381 verifying keys, client pool, mock Aave, yield, linking (timelock-gated adapter authorization), fee module. Crowdfund, gasless wrappers and faucets were skipped. One public-RPC socket drop during the Poseidon library deploy; resumed from that step.
+- **Addresses:**
+  - PrivacyPool (hub) [`0x556A44ABf7e85Ea0AA5113d417Aeb7E751E4f907`](https://sepolia.etherscan.io/address/0x556A44ABf7e85Ea0AA5113d417Aeb7E751E4f907), deploy block 12,303,146
+  - PrivacyPoolClient (OP Sepolia) [`0x8dDd5A564EeC43507c0808A8BAe798240AE3a453`](https://sepolia-optimism.etherscan.io/address/0x8dDd5A564EeC43507c0808A8BAe798240AE3a453)
+  - Yield vault `0xAA2C4D8f00Dc3fd735e7ff3677B710F95fD4832B`, adapter `0x7A7CC25Ca29638B00759cdc570DF6b8BFF62D933`
+- **`e2e-bls.ts` on Sepolia passes** (deployer plays every EVM role; amounts scaled down; shapes 2×3 and 8×4):
+  - shield 2 USDC (1.99 after fee), then 1×2 transfer (1,538,465 gas), 2×2 transfer (1,554,953), unshield (1,506,216; USDC arrived);
+  - `lendAndShield` (2,422,310), `redeemAndShield` with a fee note (2,553,378);
+  - 2×3 (1,634,917), 8×4 (2,590,201).
+  - Gas on Sepolia is consistently **higher than on Anvil** for the same operations (8×4: 2.59M vs 1.63M). Investigate in M7.
+- **`e2e-bls-xchain.ts` on Sepolia passes** with the relayer in real CCTP mode (Iris sandbox) on a throwaway funded relayer key:
+  - OP Sepolia → Sepolia `crossChainShield` 5 USDC: delivered and visible to the hub wallet after 16 s (4.974 USDC after the shield and CCTP fast fees);
+  - Sepolia → OP Sepolia `atomicCrossChainUnshield` 2 USDC with a real proof binding the destination: 1×2, 1,606,410 gas, 3.1 s to prove; 1.9998 USDC arrived on OP Sepolia after 76 s.
+- **Public-RPC hardening needed for the scripts** (register S9 / I7):
+  - explicit nonces (`createNonceManager`);
+  - balance reads pinned to the receipt block;
+  - wallet syncs that re-poll until the expected state appears and retry `ROOT_MISMATCH` and "beyond current head" log errors.
+
 ### M7: Benchmarks (4–6 AD; the harness can start during M3)
 Use the PQ `BENCHMARKS.md` method so the numbers line up with both the BN254 and the PQ results:
 - **Shapes:** 1×2, 2×2, 2×3, 8×4. Median of 5 runs, with min and max. Hardware and versions recorded. A second machine within ±20%.

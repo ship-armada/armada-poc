@@ -55,6 +55,7 @@ Every shortcut, stub, placeholder, simplifying assumption or non-production-grad
 | S6 | sdk | Proving is snarkjs only. As far as known, rapidsnark is BN254-only, so there is no native BLS12-381 prover. Mobile proving through snarkjs is extrapolated (≈6–15 s for 1×2), not measured. | Measure on phones (M7). If too slow, a native prover module (arkworks Groth16 BLS12-381 + circom native witness + mobile bindings; check mopro). | open |
 | S7 | sdk | `browserify-aes` became a direct dependency after circomlibjs was dropped, and is bundled into the browser build (still ≈8 MB). | Review the dependency or replace it with `@noble/ciphers`. | open |
 | S8 | sdk | `SPEC.md` and `README.md` only have a BLS banner; the body still describes BN254 throughout. | Full docs pass. | open |
+| S9 | sdk | The SDK's sync isn't robust to load-balanced public RPCs. On Sepolia it threw `ROOT_MISMATCH` (local root ahead of the backend that served `rootHistory`) and `eth_getLogs … beyond current head` (log query past a lagging backend's head). The e2e scripts retry and re-poll (`syncWithRetry` / `syncUntil` in `scripts/capture/e2e-bls*.ts`). | The SDK should clamp scans to the serving node's head, retry these transient errors, and pin root checks to the scanned block. | open |
 
 ## POC integration and coverage
 
@@ -66,6 +67,8 @@ Every shortcut, stub, placeholder, simplifying assumption or non-production-grad
 | I4 | poc | Never exercised with real BLS12-381 proofs: ~~yield lend / redeem~~ (done in S6, poc `cc164980`, local), gasless shield, ~~cross-chain shield and unshield~~ (done in S1, poc `8dc7f49a`, local), relayer fee verification (the relayer-side broadcaster fee; the yield redeem's contract-side fee note *is* exercised). Hardhat covers the rest with `PrivacyPoolProofBypass`. | Real-proof e2e for each remaining path. | open (yield done) |
 | I5 | poc | `scripts/fetch-circuits.sh` is pinned to the UNSAFE `v0.1.0-bls-dev` release (453 MB tarball). | Pin to the ceremony release (C1); a hosting plan for browser artifact downloads. | open |
 | I6 | poc | The secrets-hook `ALLOWED_FILES` gained public-data entries (Poseidon bytecode, field-modulus files, BLS keyset test vectors, the relayer identity test's public test mnemonics). | Re-check the entries if the branch is ever merged. | accepted (public data) |
+| I7 | poc | Testnet demo plumbing: the `bls1` manifests live only in the gitignored `deployments/instances/bls1` (copy in workspace `.context/bls1-manifests/`) and are not published to armada-deployments. The relayer ran locally on a throwaway key (workspace `.context/bls-relayer.key`, funded 0.02 ETH per chain). The e2e scripts use the deployer for every role on Sepolia. | Publish the instance manifests if the demo is kept; production relayer key management (not the deployer, not a local file). | open |
+| I8 | poc (pre-existing) | Relayer state (`relayer/state/cursor-<role>.json`) is keyed by chain *role*, not network or instance. Switching a checkout from local to Sepolia makes the relayer resume Sepolia scans from local block numbers. The local state was moved to `relayer/state/_local-backup-*` before the Sepolia run. | Namespace relayer state by chain ID (and instance). | open |
 
 ## Benchmarks and strategy
 
@@ -74,12 +77,14 @@ Every shortcut, stub, placeholder, simplifying assumption or non-production-grad
 | B1 | all | No like-for-like BN254 baseline yet. BLS circuits have ≈½ the constraints because of the Poseidon template under `--O1`, not the curve. | M7: compile BN254 with `--O2` or with the same Poseidon template; measure both the same way. | open |
 | B2 | strategy | BLS12-381 is not post-quantum (stored ciphertexts are harvest-now-decrypt-later exposed), and the BN254 advisory's technique may also affect it (#662, D1). | A strategic decision (#662). Not fixable in code. | open |
 | B3 | strategy | SALT MPC custody (threshold EdDSA) and hardware wallets do not support Jubjub EdDSA-Poseidon. | A FROST variant over Jubjub with a Poseidon challenge; check hardware-wallet support (stretch S5). | open |
+| B4 | all | Gas on Sepolia is consistently higher than on Anvil for the same operations (8×4 transact 2.59M vs 1.63M; 1×2 1.54M vs 1.18M; yield redeem 2.55M vs 1.60M). Cause not yet identified (candidates: hardfork gas schedule, cold vs warm state, environment differences). | M7: measure on a Sepolia fork vs Anvil and attribute the difference before quoting gas figures. | open |
 
 ## Change log
 
 | Date | Change |
 |---|---|
 | 2026-12-09 | Register created from the M0–M5 review. P2 and S3 being fixed now; S1 recorded for later. |
+| 2026-12-09 | M6: `bls1` deployed to Sepolia + OP Sepolia; e2e and cross-chain e2e pass on testnets. Added S9 (SDK RPC robustness), I7 (testnet plumbing), I8 (relayer state keying), B4 (Sepolia vs Anvil gas). |
 | 2026-12-09 | Relayer ported to an @armada/sdk identity; cross-chain shield + unshield verified locally (S1, poc `8dc7f49a`). I1 / I2 / I4 narrowed; I6 extended. |
 | 2026-12-09 | Yield lend/redeem exercised with real proofs (S6, poc `cc164980`); I4 narrowed. |
 | 2026-12-09 | P2 fixed (poc `7cc82f38`). S3 fixed (sdk `841094e5`; POC pin `f1c1070f`). Local e2e re-run on both: all 19 shapes pass, gas unchanged (1×2 transfer 1.18M, 8×4 1.57M). |

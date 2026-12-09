@@ -288,6 +288,36 @@ Can start once M1 has frozen the vectors; it doesn't need M2's release until the
 8. **Gas:** per-shape `verify` gas on Anvil, split into SLOAD, MSM and pairing.
 
 **Exit:** `npm run test:forge` (including the `bls` profile), `test:all` and `halmos` are green on the branch.
+**M3 results (2026-12-08): done.** Branch `feature/674-bls12-381-demo` @ `6559142f` (pushed).
+- **Contracts:**
+  - `PoolTypes`: `SNARK_SCALAR_FIELD` is BLS12-381's r. `G1Point {uint256[2] x; uint256[2] y}` and `G2Point {uint256[4] x; uint256[4] y}` use EIP-2537 [hi, lo] words with c0 first. `VerifyingKey` stores `beta2Neg` / `gamma2Neg` / `delta2Neg`.
+  - `SnarkTypes`: rewritten as one G1MSM, one G1ADD and one PAIRING_CHECK, each called with only its EIP-2537 gas price (failed calls are cheap). Inputs must be `< r`.
+  - Router "key set" check uses both words. `ZERO_VALUE` = keccak("Railgun") mod r, written in decimal.
+  - Poseidon bytecode comes from `scripts/gen-poseidon-bytecode.mjs`, a circomlibjs port that **reproduces main's BN254 libraries byte for byte**. `lib/poseidon_bytecode.json` is replaced in place.
+- **Foundry:** `evm_version = "prague"` (the precompiles need it; each solc version caps its own codegen target). The B8 `bls` profile wasn't needed. A single profile covers everything.
+- **Tests:**
+  - **Foundry 968 + 4 new, all passing.**
+    - `SnarkVerifier.t.sol` uses a real BLS12-381 1×2 proof fixture, built offline by `scripts/capture/capture-bls-snark-fixture.ts` with a real `BoundParams` hash. It covers the library and the full router with the stored key.
+    - New verifier tests: padding byte, input aliased by +r, c0/c1 swap, and a malformed proof failing within 1M gas.
+    - `BlsPoseidon.t.sol` checks the on-chain T3/T4, `ZERO_VALUE` and the empty root against the circuits' vectors.
+  - **Hardhat 1,109 + 8 new (`test/bls_primitives.ts`), all passing.** Tests use a BLS `buildPoseidon` drop-in (`lib/bls/poseidon.ts`) in place of circomlibjs.
+- **Gas** (1×2, real proof):
+
+  | Path | BLS12-381 | BN254 |
+  |---|---|---|
+  | `PrivacyPool.verify`, key read from storage | 406,120 | 312,697 |
+  | Library, key in memory | 303,658 | 254,003 |
+  | `setVerificationKey` (1×2) | 1.31M gas | — |
+
+  The doubled point sizes cost more in storage reads and memory copies than my ≈370k estimate. M7 breaks this down, and S3 (key in bytecode) addresses it.
+- **`scripts/fetch-circuits.sh`** is pinned to `v0.1.0-bls-dev` and checked end to end: 19 shapes installed with every file checksum-verified.
+- **Docs:** `specs/PRIVACY_POOL_CONTRACT.md` has a branch banner, and its curve-dependent rows (§2, §2.1, §3, §5.6, §9.2, `Snark` row) are updated. README crypto table updated.
+- **Halmos** (`halmos --match-contract '^Halmos'`, the three `Halmos*` suites): 15 pass, 6 time out at the 60 s solver limit, 0 counterexamples. The timeouts are in crowdfund allocation and fee math, untouched here, and **the same 6 time out with `evm_version = "london"`**, so they predate this branch.
+  - Bare `npm run halmos` also runs every invariant suite symbolically and did not finish in 15 minutes. That's how the script is defined on `main` too.
+- The secrets hook flags public constants. `lib/poseidon_bytecode.json`, `lib/bls/eip2537.ts` and `scripts/gen-poseidon-bytecode.mjs` were added to its `ALLOWED_FILES`, with reasons, following the existing pattern (`main`'s bytecode file predates the hook).
+- **Not applicable on this branch** (BN254-only tools, left unchanged):
+  - the contract golden-vector corpus (`test-foundry/fixtures/contract-vectors*`, replayed manually);
+  - the stock-engine capture scripts (`capture-snark-fixture.ts`, `capture-reference-vectors.ts`, `capture-sdk-primitives.ts`, `capture-multi-shape.ts`).
 
 ### M4: SDK on armada-sdk `feature/bls12-381` (10–15 AD)
 Can start once M1 has frozen the vectors; the end-to-end prove step needs M2.

@@ -238,6 +238,26 @@ Deliverables:
 
 **Exit:** all 19 shapes compile; dev zkeys exist; the test suite is green; the release is published.
 
+**M2 results (2026-12-08): done.** armada-circuits `feature/bls12-381` @ `a4dfaf1`; release `v0.1.0-bls-dev` (UNSAFE pre-release; tarball sha256 `ca179259…cc08`, SHA256SUMS sha256 `0aac7c79…493b`).
+- `src/lib/bls/` holds Poseidon, bitify, comparators, Jubjub and EdDSA. `Transact` and `MerkleTreeProof` change only their includes. The build is `circom --prime bls12381`.
+- **Design (simple over clever):**
+  - Poseidon keeps its state as linear combinations, with signals only at S-boxes.
+  - The constant comparison is a plain MSB-first scan, replacing circomlib's 254-bit `CompConstant`.
+  - Jubjub uses the complete addition law with double-and-add (no Montgomery windows).
+  - The EdDSA verifier also constrains R8 and A on-curve.
+- **Tests: `npm test` passes 51 JS + 6 Python:**
+  - each template against the reference;
+  - the four vector witnesses on the compiled circuits;
+  - every tampered witness re-signed so it fails only at the targeted constraint (balance, double spend, nullifier, membership, commitment, wrapped 2^120 value, S + ℓ, wrong signer), with the failing line asserted;
+  - real Groth16 prove/verify for 1×2, 2×2, 2×3 and 8×4.
+- **Constraints:** 12,731 (1×1) up to 47,952 (8×4), against 20,250 to 94,155 for BN254 on `main`.
+  - **The ≈2× gap is not the curve.** circomlib's Poseidon keeps 274 linear constraints per `Poseidon(2)` under `--O1` (243 + 274; 240 under `--O2`), against 240 + 3 here.
+  - EdDSA: 6,958 here vs 8,086 for circomlib's BN254 verifier.
+  - **M7 must compare against BN254 compiled with `--O2` or with the same Poseidon template.**
+- **First proving read** (snarkjs, Node, M3 8 GB): 1×2 ≈1.8 s, 2×2 ≈2.5 s, 2×3 ≈2.5 s, 8×4 ≈6.1 s; peak memory 0.5–0.7 GB. zkeys are 15–81 MB; the release tarball is 453 MB (297.6 MB for BN254 `v0.1.0-dev`).
+- **Dev setup** reuses the M0 2^17 ptau (single random contribution, sha256 `e4d648b5…06ed`, passes `snarkjs powersoftau verify`).
+- The BN254 tests (`diff-test`, nullifier-uniqueness, eddsa-malleability) are dropped from `test.sh` on this branch. They replay BN254 fixtures; their checks are covered by the BLS tests above.
+
 ### M3: Contracts on the POC branch (6–9 AD)
 Can start once M1 has frozen the vectors; it doesn't need M2's release until the real-proof tests.
 1. **`types/PoolTypes.sol`:**

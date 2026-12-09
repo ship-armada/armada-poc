@@ -1,12 +1,12 @@
-// ABOUTME: BLS12-381 demo end-to-end (#674): shield, private transfers (1x2, 2x2), unshield, then one real proof per
-// ABOUTME: circuit shape (all 19), each verified on-chain by the EIP-2537 verifier. Uses only @armada/sdk.
+// ABOUTME: BLS12-381 demo end-to-end (#674): shield, private transfers (1x2, 2x2), unshield, yield lend + redeem, then one
+// ABOUTME: real proof per circuit shape (all 19), each verified on-chain by the EIP-2537 verifier. Uses only @armada/sdk.
 /**
  * Prerequisites (local):
  *   npm run chains                                   # terminal 1
  *   source config/local.env && npm run setup         # terminal 2 (circuits from ../armada-circuits/build)
  *   npx hardhat run scripts/capture/e2e-bls.ts --network hub
  *
- * Optional: E2E_BLS_SKIP_SHAPES=1 runs only the shield / transfer / unshield scenario.
+ * Optional: E2E_BLS_SKIP_SHAPES=1 runs only the shield / transfer / unshield / yield scenarios.
  * Writes a per-shape table (prove time, gas, calldata size) to stdout for the M7 benchmarks.
  */
 
@@ -21,8 +21,12 @@ import {
   deriveKeyset,
   buildShieldRequest,
   generateShieldPrivateKey,
+  buildLendAndShieldCalldata,
+  buildRedeemAndShieldCalldata,
+  encodeYieldDepositBinding,
+  encodeYieldRedeemBinding,
 } from '@armada/sdk';
-import type { ArtifactSource, CircuitShape } from '@armada/sdk';
+import type { ArtifactSource, CircuitShape, FeeQuote } from '@armada/sdk';
 import { getTokenDataERC20, getTokenDataHash, initPoseidonPromise } from '@armada/sdk/core';
 
 const SHAPES: Array<[number, number]> = [
@@ -71,7 +75,7 @@ async function main() {
   };
   let junkAccepted = false;
   try {
-    junkAccepted = await privacyPool.verify(junk);
+    junkAccepted = await privacyPool.verify(junk as unknown as Parameters<typeof privacyPool.verify>[0]);
   } catch {
     junkAccepted = false;
   }
@@ -91,7 +95,8 @@ async function main() {
     prover: createSnarkjsProver(),
     artifacts,
   });
-  const fee = { schedule: { transfer: '0' }, broadcasterRailgunAddress: '', feesCacheId: 'e2e-bls', expiresAt: 0 };
+  // Broadcaster fee 0: the demo self-submits (no relayer), so no fee output is planned.
+  const fee: FeeQuote = { schedule: { transfer: '0' }, broadcasterShieldedAddress: '', feesCacheId: 'e2e-bls', expiresAt: 0 };
 
   type Wallet = Awaited<ReturnType<typeof sdk.wallet.fromRootSecret>>;
   const balanceOf = async (w: Wallet): Promise<bigint> => {
@@ -107,7 +112,7 @@ async function main() {
     for (const amount of amounts) {
       requests.push((await buildShieldRequest({ shieldedAddress: to0zk, amount, tokenAddress: usdcAddress }, generateShieldPrivateKey())).shieldRequest);
     }
-    await (await privacyPool.connect(from).shield(requests, ethers.ZeroAddress)).wait();
+    await (await privacyPool.connect(from).shield(requests as unknown as Parameters<typeof privacyPool.shield>[0], ethers.ZeroAddress)).wait();
   };
   const submit = async (w: Wallet, plan: Awaited<ReturnType<Wallet['planTransfer']>>, from: Signer) => {
     const t0 = Date.now();
@@ -169,11 +174,120 @@ async function main() {
   if (bobFinal !== bobBefore - 2n * ONE_USDC) throw new Error('Bob shielded balance mismatch after unshield');
   if (aliceFinal !== ONE_USDC) throw new Error(`Alice should hold 1 USDC change, has ${fmt(aliceFinal)}`);
 
+  // ── Yield: lendAndShield (USDC → shielded vault shares) and redeemAndShield (shares → USDC, with a fee note) ──
+  const yieldDeployment = loadDeployment('yield-hub.json');
+  if (!yieldDeployment) throw new Error('yield-hub.json not found — run `npm run setup` first');
+  const adapter = await ethers.getContractAt('ArmadaYieldAdapter', yieldDeployment.contracts.armadaYieldAdapter);
+  const adapterAddress = (await adapter.getAddress()) as `0x${string}`;
+  const shareToken = (await adapter.shareToken()) as `0x${string}`;
+  const shareTokenHash = getTokenDataHash(getTokenDataERC20(shareToken));
+  const tokenBalance = async (w: Wallet, tokenHash: string): Promise<bigint> => {
+    const entry = (await w.balances()).find((b) => b.tokenHash === tokenHash);
+    return entry ? entry.spendable + entry.pending : 0n;
+  };
+  /** A re-shield destination note for the adapter to shield into: npk + ciphertext (value is set on-chain). */
+  const destination = async (to0zk: string, tokenAddress: `0x${string}`) => {
+    const { shieldRequest } = await buildShieldRequest({ shieldedAddress: to0zk, amount: ONE_USDC, tokenAddress }, generateShieldPrivateKey());
+    const sr = shieldRequest as unknown as { preimage: { npk: string }; ciphertext: { encryptedBundle: [string, string, string]; shieldKey: string } };
+    return { npk: BigInt(sr.preimage.npk), shieldCiphertext: sr.ciphertext };
+  };
+
+  const carolRoot = rootFor(3);
+  const carol = await deriveKeyset(carolRoot);
+  const carolEvm = signers[4];
+  const relayerKeys = await deriveKeyset(rootFor(4));
+
+  console.log('\n[5] Yield lend: Carol deposits 3 USDC from her shielded balance into the vault (lendAndShield)');
+  await shieldNotes(carol.shieldedAddress, [5n * ONE_USDC], carolEvm);
+  const carolW = await sdk.wallet.fromRootSecret(carolRoot, { creationBlock: deployBlock });
+  await carolW.sync();
+  const carolUsdcBefore = await tokenBalance(carolW, usdcTokenHash);
+  const lendDest = await destination(carol.shieldedAddress, shareToken);
+  const lendAmount = 3n * ONE_USDC;
+  const lendPlan = await carolW.planTransfer({
+    outputs: [],
+    unshield: {
+      recipient: adapterAddress,
+      amount: lendAmount,
+      adaptContract: adapterAddress,
+      adaptParams: encodeYieldDepositBinding(lendDest.npk, lendDest.shieldCiphertext.encryptedBundle, lendDest.shieldCiphertext.shieldKey),
+    },
+    fee,
+  });
+  let t0 = Date.now();
+  const lendHandle = await carolW.prove(lendPlan);
+  const lendProveMs = Date.now() - t0;
+  const lendCall = buildLendAndShieldCalldata(lendHandle.toTransactionData(), { adapterAddress, ...lendDest });
+  const lendRcpt = await (await carolEvm.sendTransaction({ to: lendCall.to, data: lendCall.data })).wait();
+  if (!lendRcpt || lendRcpt.status !== 1) throw new Error('lendAndShield reverted');
+  await carolW.sync();
+  const carolShares = await tokenBalance(carolW, shareTokenHash);
+  const carolUsdcAfterLend = await tokenBalance(carolW, usdcTokenHash);
+  console.log(`  ✓ lendAndShield ${lendPlan.shape.nullifiers}x${lendPlan.shape.commitments} mined (gas ${lendRcpt.gasUsed}, prove ${lendProveMs} ms)`);
+  console.log(`    Carol shielded: ${fmt(carolUsdcAfterLend)} USDC (was ${fmt(carolUsdcBefore)}), ${fmt(carolShares)} ayUSDC shares`);
+  if (carolUsdcBefore - carolUsdcAfterLend !== lendAmount) throw new Error('lend did not spend exactly the lend amount');
+  // The shielded share note must equal the shares the adapter minted and re-shielded (its LendAndShield event).
+  // Note: the vault's FIRST deposit permanently locks 1 ayUSDC (#365, first-depositor inflation defence), so a
+  // first lend of 3 USDC yields 2 shares; the check therefore uses the event, not a fixed 1:1 expectation.
+  const lendEvent = lendRcpt.logs.map((l) => { try { return adapter.interface.parseLog(l); } catch { return null; } }).find((e) => e?.name === 'LendAndShield');
+  if (!lendEvent) throw new Error('no LendAndShield event');
+  const mintedShares = lendEvent.args[2] as bigint;
+  if (carolShares !== mintedShares) throw new Error(`share note ${carolShares} != minted shares ${mintedShares}`);
+
+  console.log('\n[6] Yield redeem: Carol redeems all shares (redeemAndShield) with a 0.01 USDC fee note to a relayer');
+  const redeemDest = await destination(carol.shieldedAddress, usdcAddress);
+  const feeDest = await destination(relayerKeys.shieldedAddress, usdcAddress);
+  const feeAmount = 10_000n; // 0.01 USDC, shielded to the relayer's note by the adapter (contract-side fee)
+  const redeemPlan = await carolW.planTransfer({
+    outputs: [],
+    tokenAddress: shareToken,
+    unshield: {
+      recipient: adapterAddress,
+      amount: carolShares,
+      adaptContract: adapterAddress,
+      adaptParams: encodeYieldRedeemBinding(
+        redeemDest.npk, redeemDest.shieldCiphertext.encryptedBundle, redeemDest.shieldCiphertext.shieldKey,
+        feeDest.npk, feeDest.shieldCiphertext.encryptedBundle, feeDest.shieldCiphertext.shieldKey, feeAmount,
+      ),
+    },
+    fee,
+  });
+  t0 = Date.now();
+  const redeemHandle = await carolW.prove(redeemPlan);
+  const redeemProveMs = Date.now() - t0;
+  const redeemCall = buildRedeemAndShieldCalldata(redeemHandle.toTransactionData(), {
+    adapterAddress,
+    npk: redeemDest.npk,
+    shieldCiphertext: redeemDest.shieldCiphertext,
+    feeNpk: feeDest.npk,
+    feeShieldCiphertext: feeDest.shieldCiphertext,
+    feeAmount,
+  });
+  const redeemRcpt = await (await carolEvm.sendTransaction({ to: redeemCall.to, data: redeemCall.data })).wait();
+  if (!redeemRcpt || redeemRcpt.status !== 1) throw new Error('redeemAndShield reverted');
+  await carolW.sync();
+  const relayerW = await sdk.wallet.fromRootSecret(rootFor(4), { creationBlock: deployBlock });
+  await relayerW.sync();
+  const carolUsdcFinal = await tokenBalance(carolW, usdcTokenHash);
+  const carolSharesFinal = await tokenBalance(carolW, shareTokenHash);
+  const relayerFee = await tokenBalance(relayerW, usdcTokenHash);
+  const proceeds = carolUsdcFinal - carolUsdcAfterLend;
+  console.log(`  ✓ redeemAndShield ${redeemPlan.shape.nullifiers}x${redeemPlan.shape.commitments} mined (gas ${redeemRcpt.gasUsed}, prove ${redeemProveMs} ms)`);
+  console.log(`    Carol shielded: ${fmt(carolUsdcFinal)} USDC (+${fmt(proceeds)} net of fee), ${fmt(carolSharesFinal)} shares; relayer fee note ${fmt(relayerFee)} USDC`);
+  if (carolSharesFinal !== 0n) throw new Error('shares not fully redeemed');
+  if (relayerFee !== feeAmount) throw new Error(`relayer fee note ${relayerFee} != ${feeAmount}`);
+  // Carol's re-shielded proceeds plus the relayer's fee note must equal the assets the vault paid out.
+  const redeemEvent = redeemRcpt.logs.map((l) => { try { return adapter.interface.parseLog(l); } catch { return null; } }).find((e) => e?.name === 'RedeemAndShield');
+  if (!redeemEvent) throw new Error('no RedeemAndShield event');
+  const redeemedAssets = redeemEvent.args[2] as bigint;
+  if (proceeds + feeAmount !== redeemedAssets) throw new Error(`proceeds ${proceeds} + fee ${feeAmount} != redeemed assets ${redeemedAssets}`);
+  console.log(`    vault: ${fmt(lendAmount)} USDC → ${fmt(mintedShares)} shares → ${fmt(redeemedAssets)} USDC (first deposit locks 1 ayUSDC, #365)`);
+
   if (process.env.E2E_BLS_SKIP_SHAPES === '1') {
     console.log('\nE2E_BLS_SKIP_SHAPES=1: skipping the 19-shape sweep.');
   } else {
     // ── Every shape: a fresh wallet holding exactly N notes spends all of it to M recipients (no change). ──
-    console.log('\n[5] One real proof per circuit shape (19), each verified on-chain');
+    console.log('\n[7] One real proof per circuit shape (19), each verified on-chain');
     const rows: string[] = [];
     let tag = 10;
     for (const [n, m] of SHAPES) {

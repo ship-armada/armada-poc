@@ -377,6 +377,47 @@ Can start once M1 has frozen the vectors; the end-to-end prove step needs M2.
 
 **Exit:** the local end-to-end run is green with real proofs, and the deployed pool bytecode matches `PrivacyPool`, not `PrivacyPoolProofBypass` (assert this in the script).
 
+**M5 results (2026-12-09): done.** POC `feature/674-bls12-381-demo` @ `8a71982d` (pushed).
+- **SDK pin:** `@armada/sdk` pinned to armada-sdk `e07a5129`. The installed build was checked to hash over BLS12-381.
+- **Stock engine disabled:** `lib/sdk/init.ts` `initializeEngine` now throws `STOCK_ENGINE_DISABLED_MESSAGE` (BN254-only). There's no env override; the original body stays type-checked behind a `boolean` constant. `SDK_BACKEND` defaults to `armada`.
+- **Relayer:** `relayer/lib/transact-shape.ts` gets the EIP-2537 proof tuple and the new selectors (`0x653233d0` / `0xfc763c36` / `0x6620737f` / `0xfd0fcb1e`), checked to equal the compiled contracts and the SDK.
+  - The relayer's stock-wallet test now pins the same invariants (deterministic derivation, 0zk address shape) through `@armada/sdk`, and asserts the stock engine refuses to start.
+  - Relayer tests: 202 pass. The relayer itself isn't used by the demo; it still boots its BN254 stock wallet, so it would refuse to start on this branch.
+- **SDK seam test:** `test/sdk-backend` checks against `scripts/capture/vectors/keyset-vectors-bls12381.json`, the reference-generated vectors copied from armada-sdk. It passes (4).
+- **Local deploy:** `npm run setup` on three Anvil chains passes: 19 BLS12-381 verifying keys loaded, verification 76 passed / 0 failed.
+- **`scripts/capture/e2e-bls.ts`** (armada SDK only) **passes**:
+  - The deployed pool rejects an all-zero proof, so real verification is on.
+  - Shield 10 USDC, giving 9.95 after the 50 bps fee.
+  - 1×2 transfer, then a 2×2 transfer spending two notes.
+  - Unshield: 2 USDC arrives at the EVM address, and shielded balances reconcile.
+  - **One real proof per shape, all 19 verified on-chain**, each through a fresh wallet holding exactly N notes and paying M recipients.
+- **Per-shape numbers** (snarkjs proving in Node, Apple M3; transact gas on Anvil):
+
+  | Shape | Prove (ms) | Gas | Calldata (B) |
+  |---|---|---|---|
+  | 1×1 | 1,792 | 1,114,371 | 1,700 |
+  | 1×2 | 1,887 | 1,143,436 | 2,148 |
+  | 1×3 | 1,947 | 1,208,553 | 2,596 |
+  | 2×1 | 2,728 | 1,152,128 | 1,732 |
+  | 2×2 | 2,724 | 1,217,181 | 2,180 |
+  | 2×3 | 2,981 | 1,252,146 | 2,628 |
+  | 3×1 | 3,475 | 1,179,625 | 1,764 |
+  | 3×2 | 3,368 | 1,296,246 | 2,212 |
+  | 3×3 | 3,451 | 1,298,121 | 2,660 |
+  | 4×1 | 3,965 | 1,223,254 | 1,796 |
+  | 4×2 | 4,009 | 1,268,891 | 2,244 |
+  | 4×3 | 3,935 | 1,366,120 | 2,692 |
+  | 5×1 | 4,244 | 1,283,064 | 1,828 |
+  | 5×2 | 4,179 | 1,317,745 | 2,276 |
+  | 6×1 | 5,506 | 1,326,408 | 1,860 |
+  | 6×2 | 5,626 | 1,451,154 | 2,308 |
+  | 7×1 | 5,879 | 1,369,838 | 1,892 |
+  | 8×1 | 6,640 | 1,402,299 | 1,924 |
+  | 8×4 | 6,364 | 1,573,351 | 3,268 |
+
+  The 1×2 transfer at ≈1.14M gas matches the M0 estimate (≈1.13M). Proving time includes witness generation.
+- Hardhat 1,117 and Foundry 972 (unchanged since M3) pass. Anvil was shut down after the run.
+
 ### M6: Sepolia deploy and end-to-end run (3–5 AD)
 1. Deploy as a separate instance, e.g. `bls1` (manifest in armada-deployments, or `*-sepolia-bls-v3.json`). Never overwrite the BN254 Sepolia manifests. Run from a scratch checkout under `.context/`, not a working checkout someone is operating from.
 2. Follow the documented deploy order. Governance has to come before the pool (treasury) and yield (adapter registry). For the demo, deploy the minimal governance the scripts require. Yield and the fee module are optional; leave them out unless the demo needs them.

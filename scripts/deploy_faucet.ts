@@ -6,12 +6,12 @@
  */
 
 import "dotenv/config";
+import { DEPLOYMENTS_DIR } from "./deploy-utils";
 import { ethers } from "hardhat";
 import * as fs from "fs";
 import * as path from "path";
 import { getNetworkConfig } from "../config/networks";
 
-const DEPLOYMENTS_DIR = path.join(__dirname, "../deployments");
 
 // Anvil default account 0 — publicly known, acceptable for local dev only
 const ANVIL_DEFAULT_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";

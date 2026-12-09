@@ -185,7 +185,14 @@ export async function awaitExpectedNonce(
 // Deployment Manifest I/O
 // ============================================================================
 
-const DEPLOYMENTS_DIR = path.join(__dirname, "..", "deployments");
+/**
+ * Manifest directory. `ARMADA_DEPLOYMENTS_DIR` redirects every manifest read and write (e.g. to
+ * `deployments/instances/bls1` for the BLS12-381 demo, #674) so a separate deployment never overwrites the
+ * committed manifests. Relative paths resolve from the repo root.
+ */
+export const DEPLOYMENTS_DIR = process.env.ARMADA_DEPLOYMENTS_DIR
+  ? path.resolve(__dirname, "..", process.env.ARMADA_DEPLOYMENTS_DIR)
+  : path.join(__dirname, "..", "deployments");
 
 /**
  * Validate that address-like values in a deployment manifest are well-formed.

@@ -19,6 +19,7 @@
  */
 
 import { ethers } from "ethers";
+import { deploymentsDir } from "../lib/deployments-dir";
 import {
   allChains,
   relayerPrivateKey,
@@ -468,8 +469,7 @@ const STUCK_TX_THRESHOLD_MS = (() => {
 // ============ Helpers ============
 
 function loadDeployment(filename: string): any | null {
-  const deploymentsDir = path.join(__dirname, "../../deployments");
-  const filePath = path.join(deploymentsDir, filename);
+  const filePath = path.join(deploymentsDir(), filename);
   if (!fs.existsSync(filePath)) return null;
   return JSON.parse(fs.readFileSync(filePath, "utf-8"));
 }

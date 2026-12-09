@@ -14,7 +14,7 @@
 import { ethers } from 'hardhat';
 import { getNetworkConfig, isLocal } from '../../config/networks';
 import { getChainById, getRpcUrl } from '../../lib/sdk/chain-config';
-import { loadDeployment } from '../deploy-utils';
+import { createNonceManager, loadDeployment } from '../deploy-utils';
 import { getArtifact } from '../../lib/sdk/armada-artifacts';
 import {
   createArmadaSdk,
@@ -40,6 +40,31 @@ const CLIENT_POOL_ABI = [
 ];
 const fmt = (v: bigint): string => ethers.formatUnits(v, 6);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Lagging-backend symptoms on load-balanced public RPCs (shortcuts register S9: the SDK should absorb these). */
+function isTransientRpcError(e: unknown): boolean {
+  const err = e as { code?: string; message?: string; error?: { message?: string } };
+  if (err.code === 'ROOT_MISMATCH') return true;
+  const msg = `${err.message ?? ''} ${err.error?.message ?? ''}`;
+  return /beyond current head|header not found|unknown block/i.test(msg);
+}
+
+/**
+ * Wallet sync that tolerates load-balanced public RPCs: a backend can momentarily lag the one that served the logs,
+ * so the SDK's root check (`ROOT_MISMATCH`) or a log query past that backend's head can fail transiently. Retry a few
+ * times; a persistent failure still throws.
+ */
+async function syncWithRetry(w: { sync: () => Promise<unknown> }, attempts = 6): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      await w.sync();
+      return;
+    } catch (e) {
+      if (!isTransientRpcError(e) || i >= attempts) throw e;
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+  }
+}
 
 async function main() {
   console.log('='.repeat(64));
@@ -89,7 +114,7 @@ async function main() {
   const dave = await deriveKeyset(daveRoot);
   const daveW = await sdk.wallet.fromRootSecret(daveRoot, { creationBlock: hub.deployBlock ?? 0 });
   const balanceOf = async (): Promise<bigint> => {
-    await daveW.sync();
+    await syncWithRetry(daveW);
     const e = (await daveW.balances()).find((b) => b.tokenHash === usdcTokenHash);
     return e ? e.spendable + e.pending : 0n;
   };
@@ -100,10 +125,13 @@ async function main() {
   console.log(`\n[1] crossChainShield ${fmt(shieldAmount)} USDC on the client → Dave's hub 0zk`);
   const { shieldRequest } = await buildShieldRequest({ shieldedAddress: dave.shieldedAddress, amount: shieldAmount, tokenAddress: hubUsdcAddress }, generateShieldPrivateKey());
   const sr = shieldRequest as unknown as { preimage: { npk: string }; ciphertext: { encryptedBundle: [string, string, string]; shieldKey: string } };
-  if (local) await (await clientUsdc.mint(clientSigner.address, shieldAmount)).wait();
-  await (await clientUsdc.approve(clientPoolAddress, shieldAmount)).wait();
+  // Explicit client-chain nonces (public testnet RPCs track nonces inconsistently across backends).
+  let clientNonce = await clientSigner.getNonce('pending');
+  if (local) await (await clientUsdc.mint(clientSigner.address, shieldAmount, { nonce: clientNonce++ })).wait();
+  await (await clientUsdc.approve(clientPoolAddress, shieldAmount, { nonce: clientNonce++ })).wait();
   const shieldTx = await clientPool.crossChainShield(
     shieldAmount, shieldMaxFee, FINALITY_FAST, sr.preimage.npk, sr.ciphertext.encryptedBundle, sr.ciphertext.shieldKey, ethers.ZeroAddress,
+    { nonce: clientNonce++ },
   );
   console.log(`  ✓ client burn tx ${(await shieldTx.wait())!.hash}`);
   const t0 = Date.now();
@@ -137,7 +165,8 @@ async function main() {
     uniqueNonce: BigInt(ethers.hexlify(ethers.randomBytes(32))),
   });
   const [hubSigner] = await ethers.getSigners();
-  const rcpt = await (await hubSigner.sendTransaction({ to: call.to, data: call.data })).wait();
+  const hubNm = await createNonceManager(hubSigner);
+  const rcpt = await (await hubSigner.sendTransaction({ to: call.to, data: call.data, ...hubNm.override() })).wait();
   if (!rcpt || rcpt.status !== 1) throw new Error('atomicCrossChainUnshield reverted');
   console.log(`  ✓ hub tx mined: shape ${plan.shape.nullifiers}x${plan.shape.commitments}, gas ${rcpt.gasUsed}, prove ${proveMs} ms`);
   const u0 = Date.now();

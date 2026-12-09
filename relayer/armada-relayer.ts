@@ -21,6 +21,7 @@ import { WalletManager } from "./modules/wallet-manager";
 import { FeeCalculator } from "./modules/fee-calculator";
 import { PrivacyRelay } from "./modules/privacy-relay";
 import type { RelayerShieldedWallet } from "./lib/relayer-shielded-wallet";
+import { deploymentsDir } from "./lib/deployments-dir";
 import { HttpApi } from "./modules/http-api";
 import { Counters } from "./modules/counters";
 import { IdempotencyStore } from "./modules/idempotency-store";
@@ -44,8 +45,7 @@ installBisectingGetLogs();
 // ============ Deployment Loading ============
 
 function loadJson<T>(filename: string): T | null {
-  const deploymentsDir = path.join(__dirname, "../deployments");
-  const filePath = path.join(deploymentsDir, filename);
+  const filePath = path.join(deploymentsDir(), filename);
 
   if (!fs.existsSync(filePath)) {
     return null;

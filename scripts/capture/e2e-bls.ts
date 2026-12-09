@@ -7,12 +7,17 @@
  *   npx hardhat run scripts/capture/e2e-bls.ts --network hub
  *
  * Optional: E2E_BLS_SKIP_SHAPES=1 runs only the shield / transfer / unshield / yield scenarios.
+ *
+ * Sepolia (`source config/sepolia.env`, `--network sepoliaHub`, ARMADA_DEPLOYMENTS_DIR for the instance): the
+ * deployer plays every EVM role (no mintable USDC, one funded account), amounts are scaled down, and the shape
+ * sweep covers 2x3 and 8x4 only. The deployer needs ≈10 USDC on the hub.
  * Writes a per-shape table (prove time, gas, calldata size) to stdout for the M7 benchmarks.
  */
 
 import { ethers } from 'hardhat';
 import type { Signer } from 'ethers';
-import { loadDeployment } from '../deploy-utils';
+import { createNonceManager, loadDeployment } from '../deploy-utils';
+import { isLocal } from '../../config/networks';
 import { getArtifact } from '../../lib/sdk/armada-artifacts';
 import {
   createArmadaSdk,
@@ -34,14 +39,70 @@ const SHAPES: Array<[number, number]> = [
   [4, 2], [4, 3], [5, 1], [5, 2], [6, 1], [6, 2], [7, 1], [8, 1], [8, 4],
 ];
 const ONE_USDC = 1_000_000n;
+const LOCAL = isLocal();
+const SUFFIX = LOCAL ? '' : '-sepolia';
+/** Scenario amounts: full-size locally; scaled down on Sepolia (real test USDC). */
+const AMT = LOCAL
+  ? { aliceShield: 10n * ONE_USDC, transfer: 3n * ONE_USDC, aliceSecond: 5n * ONE_USDC, aliceKeep: ONE_USDC, unshield: 2n * ONE_USDC, carolShield: 5n * ONE_USDC, lend: 3n * ONE_USDC, shapeNote: ONE_USDC }
+  : { aliceShield: 2n * ONE_USDC, transfer: 500_000n, aliceSecond: ONE_USDC, aliceKeep: 100_000n, unshield: 200_000n, carolShield: 3n * ONE_USDC, lend: 2n * ONE_USDC, shapeNote: 100_000n };
+const SWEEP: Array<[number, number]> = LOCAL ? SHAPES : [[2, 3], [8, 4]];
 const fmt = (v: bigint): string => ethers.formatUnits(v, 6);
+/** Per-run salt on persistent chains so a re-run starts from fresh, empty identities (0 on a fresh Anvil). */
+const RUN_SALT = LOCAL ? 0 : Math.floor(Math.random() * 256);
 const rootFor = (tag: number): Uint8Array => {
   const r = new Uint8Array(32);
   r[0] = 0xb1;
   r[1] = 0x5;
+  r[2] = RUN_SALT;
   r[31] = tag;
   return r;
 };
+
+/** Lagging-backend symptoms on load-balanced public RPCs (shortcuts register S9: the SDK should absorb these). */
+function isTransientRpcError(e: unknown): boolean {
+  const err = e as { code?: string; message?: string; error?: { message?: string } };
+  if (err.code === 'ROOT_MISMATCH') return true;
+  const msg = `${err.message ?? ''} ${err.error?.message ?? ''}`;
+  return /beyond current head|header not found|unknown block/i.test(msg);
+}
+
+/**
+ * Wallet sync that tolerates load-balanced public RPCs: a backend can momentarily lag the one that served the logs,
+ * so the SDK's root check (`ROOT_MISMATCH`) or a log query past that backend's head can fail transiently. Retry a few
+ * times; a persistent failure still throws.
+ */
+async function syncWithRetry(w: { sync: () => Promise<unknown> }, attempts = 6): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      await w.sync();
+      return;
+    } catch (e) {
+      if (!isTransientRpcError(e) || i >= attempts) throw e;
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+  }
+}
+
+/**
+ * Re-sync `w` until `read()` satisfies `ok`, or time out. Public RPC backends can lag the block a transaction was
+ * mined in, so a wallet sync right after a receipt may not see the new events yet. Returns on the first try on Anvil.
+ */
+async function syncUntil(
+  w: { sync: () => Promise<unknown> },
+  read: () => Promise<bigint>,
+  ok: (v: bigint) => boolean,
+  label: string,
+  timeoutMs = 180_000,
+): Promise<bigint> {
+  const t0 = Date.now();
+  for (;;) {
+    await syncWithRetry(w);
+    const v = await read();
+    if (ok(v)) return v;
+    if (Date.now() - t0 > timeoutMs) throw new Error(`timed out waiting for ${label} (last value ${v})`);
+    await new Promise((r) => setTimeout(r, 4000));
+  }
+}
 
 async function main() {
   console.log('='.repeat(64));
@@ -49,16 +110,21 @@ async function main() {
   console.log('='.repeat(64));
   await initPoseidonPromise;
 
-  const deployments = loadDeployment('privacy-pool-hub.json');
+  const deployments = loadDeployment(`privacy-pool-hub${SUFFIX}.json`);
   if (!deployments) throw new Error('privacy-pool-hub.json not found — run `npm run setup` first');
   const chainId: number = deployments.chainId;
   const deployBlock: number = deployments.deployBlock ?? 0;
   const signers = await ethers.getSigners();
-  const funder = signers[0]; // deployer: the MockUSDCV2 minter
+  const funder = signers[0]; // deployer: the MockUSDCV2 minter locally; the USDC holder on Sepolia
+  /** EVM account for role `i`: distinct Anvil accounts locally, the deployer on Sepolia. */
+  const evmActor = (i: number) => (LOCAL ? signers[i] : signers[0]);
+  // Explicit nonces on public testnets (load-balanced RPCs track nonces inconsistently); a no-op on Anvil. On
+  // Sepolia every role is the deployer, so one manager covers every transaction this script sends.
+  const nm = await createNonceManager(signers[0]);
 
   const privacyPool = await ethers.getContractAt('PrivacyPool', deployments.contracts.privacyPool);
   const poolAddress = (await privacyPool.getAddress()) as `0x${string}`;
-  const usdc = await ethers.getContractAt('MockUSDCV2', deployments.cctp.usdc);
+  const usdc = await ethers.getContractAt('MockUSDCV2', deployments.cctp.usdc); // ERC20 surface only on Sepolia
   const usdcAddress = (await usdc.getAddress()) as `0x${string}`;
   const usdcTokenHash = getTokenDataHash(getTokenDataERC20(usdcAddress));
 
@@ -90,7 +156,7 @@ async function main() {
   };
   const sdk = await createArmadaSdk({
     pool: { chainId, poolAddress, deployBlock, usdcAddress, supportedShapes: SHAPES.map(([n, m]) => `${n}x${m}`) },
-    rpc: { urls: ['http://localhost:8545'] },
+    rpc: { urls: [LOCAL ? 'http://localhost:8545' : (process.env.HUB_RPC as string)] },
     storage: new MemoryStorageAdapter(),
     prover: createSnarkjsProver(),
     artifacts,
@@ -106,20 +172,24 @@ async function main() {
   const shieldNotes = async (to0zk: string, amounts: bigint[], from: Signer) => {
     const total = amounts.reduce((a, b) => a + b, 0n);
     const fromAddr = await from.getAddress();
-    await (await usdc.connect(funder).mint(fromAddr, total)).wait();
-    await (await usdc.connect(from).approve(poolAddress, total)).wait();
+    if (LOCAL) {
+      await (await usdc.connect(funder).mint(fromAddr, total, nm.override())).wait();
+    } else if ((await usdc.balanceOf(fromAddr)) < total) {
+      throw new Error(`${fromAddr} needs ${fmt(total)} USDC on the hub (faucet.circle.com)`);
+    }
+    await (await usdc.connect(from).approve(poolAddress, total, nm.override())).wait();
     const requests = [];
     for (const amount of amounts) {
       requests.push((await buildShieldRequest({ shieldedAddress: to0zk, amount, tokenAddress: usdcAddress }, generateShieldPrivateKey())).shieldRequest);
     }
-    await (await privacyPool.connect(from).shield(requests as unknown as Parameters<typeof privacyPool.shield>[0], ethers.ZeroAddress)).wait();
+    await (await privacyPool.connect(from).shield(requests as unknown as Parameters<typeof privacyPool.shield>[0], ethers.ZeroAddress, nm.override())).wait();
   };
   const submit = async (w: Wallet, plan: Awaited<ReturnType<Wallet['planTransfer']>>, from: Signer) => {
     const t0 = Date.now();
     const handle = await w.prove(plan);
     const proveMs = Date.now() - t0;
     const calldata = handle.toTransactCalldata();
-    const rcpt = await (await from.sendTransaction({ to: calldata.to, data: calldata.data })).wait();
+    const rcpt = await (await from.sendTransaction({ to: calldata.to, data: calldata.data, ...nm.override() })).wait();
     if (!rcpt || rcpt.status !== 1) throw new Error('transact reverted');
     return { proveMs, gasUsed: rcpt.gasUsed, calldataBytes: (calldata.data.length - 2) / 2, block: rcpt.blockNumber };
   };
@@ -129,53 +199,50 @@ async function main() {
   const bobRoot = rootFor(2);
   const alice = await deriveKeyset(aliceRoot);
   const bob = await deriveKeyset(bobRoot);
-  const aliceEvm = signers[2];
-  const bobEvm = signers[3];
+  const aliceEvm = evmActor(2);
+  const bobEvm = evmActor(3);
 
-  console.log('\n[1] Shield 10 USDC → Alice (SDK buildShieldRequest)');
-  await shieldNotes(alice.shieldedAddress, [10n * ONE_USDC], aliceEvm);
+  console.log(`\n[1] Shield ${fmt(AMT.aliceShield)} USDC → Alice (SDK buildShieldRequest)`);
+  await shieldNotes(alice.shieldedAddress, [AMT.aliceShield], aliceEvm);
   const aliceW = await sdk.wallet.fromRootSecret(aliceRoot, { creationBlock: deployBlock });
-  await aliceW.sync();
-  const aliceShielded = await balanceOf(aliceW);
+  const aliceShielded = await syncUntil(aliceW, () => balanceOf(aliceW), (v) => v > 0n, "Alice's shield");
   console.log(`  Alice shielded balance after fee: ${fmt(aliceShielded)} USDC`);
   if (aliceShielded <= 0n) throw new Error('shield not visible to Alice');
 
-  console.log('\n[2] Private transfer 3 USDC Alice → Bob');
-  const plan12 = await aliceW.planTransfer({ outputs: [{ to0zk: bob.shieldedAddress, amount: 3n * ONE_USDC }], fee });
+  console.log(`\n[2] Private transfer ${fmt(AMT.transfer)} USDC Alice → Bob`);
+  const plan12 = await aliceW.planTransfer({ outputs: [{ to0zk: bob.shieldedAddress, amount: AMT.transfer }], fee });
   if (`${plan12.shape.nullifiers}x${plan12.shape.commitments}` !== '1x2') throw new Error(`expected 1x2, got ${plan12.shape.nullifiers}x${plan12.shape.commitments}`);
   const r12 = await submit(aliceW, plan12, aliceEvm);
   console.log(`  ✓ 1x2 transact mined (block ${r12.block}, gas ${r12.gasUsed}, prove ${r12.proveMs} ms)`);
 
   console.log('\n[3] Second note to Alice, then a transfer that needs both notes (2x2)');
-  await shieldNotes(alice.shieldedAddress, [5n * ONE_USDC], aliceEvm);
-  await aliceW.sync();
-  const aliceBal = await balanceOf(aliceW);
-  const plan22 = await aliceW.planTransfer({ outputs: [{ to0zk: bob.shieldedAddress, amount: aliceBal - ONE_USDC }], fee });
+  await shieldNotes(alice.shieldedAddress, [AMT.aliceSecond], aliceEvm);
+  const aliceBal = await syncUntil(aliceW, () => balanceOf(aliceW), (v) => v > aliceShielded - AMT.transfer, "Alice's second note");
+  const plan22 = await aliceW.planTransfer({ outputs: [{ to0zk: bob.shieldedAddress, amount: aliceBal - AMT.aliceKeep }], fee });
   if (`${plan22.shape.nullifiers}x${plan22.shape.commitments}` !== '2x2') throw new Error(`expected 2x2, got ${plan22.shape.nullifiers}x${plan22.shape.commitments}`);
   const r22 = await submit(aliceW, plan22, aliceEvm);
   console.log(`  ✓ 2x2 transact mined (block ${r22.block}, gas ${r22.gasUsed}, prove ${r22.proveMs} ms)`);
 
-  console.log('\n[4] Bob unshields 2 USDC to his EVM address');
+  console.log(`\n[4] Bob unshields ${fmt(AMT.unshield)} USDC to his EVM address`);
   const bobW = await sdk.wallet.fromRootSecret(bobRoot, { creationBlock: deployBlock });
-  await bobW.sync();
-  const bobBefore = await balanceOf(bobW);
+  const bobBefore = await syncUntil(bobW, () => balanceOf(bobW), (v) => v === AMT.transfer + aliceBal - AMT.aliceKeep, "Bob's two incoming notes");
   const bobEvmAddr = (await bobEvm.getAddress()) as `0x${string}`;
-  const evmBefore = await usdc.balanceOf(bobEvmAddr);
-  const planU = await bobW.planTransfer({ outputs: [], unshield: { recipient: bobEvmAddr, amount: 2n * ONE_USDC }, fee });
+  const planU = await bobW.planTransfer({ outputs: [], unshield: { recipient: bobEvmAddr, amount: AMT.unshield }, fee });
   const rU = await submit(bobW, planU, bobEvm);
-  const evmAfter = await usdc.balanceOf(bobEvmAddr);
+  // Read the recipient's balance just before and at the unshield's block: load-balanced public RPCs can serve a
+  // stale "latest", so an unpinned read may not yet see the transfer.
+  const evmBefore = await usdc.balanceOf(bobEvmAddr, { blockTag: rU.block - 1 });
+  const evmAfter = await usdc.balanceOf(bobEvmAddr, { blockTag: rU.block });
   console.log(`  ✓ unshield ${planU.shape.nullifiers}x${planU.shape.commitments} mined (gas ${rU.gasUsed}); Bob EVM USDC +${fmt(evmAfter - evmBefore)}`);
-  if (evmAfter - evmBefore !== 2n * ONE_USDC) throw new Error('unshield amount did not arrive');
-  await bobW.sync();
-  await aliceW.sync();
-  const aliceFinal = await balanceOf(aliceW);
-  const bobFinal = await balanceOf(bobW);
+  if (evmAfter - evmBefore !== AMT.unshield) throw new Error('unshield amount did not arrive');
+  const bobFinal = await syncUntil(bobW, () => balanceOf(bobW), (v) => v === bobBefore - AMT.unshield, "Bob's unshield change");
+  const aliceFinal = await syncUntil(aliceW, () => balanceOf(aliceW), (v) => v === AMT.aliceKeep, "Alice's change");
   console.log(`  Balances: Alice ${fmt(aliceFinal)}  Bob ${fmt(bobFinal)} (Bob before unshield ${fmt(bobBefore)})`);
-  if (bobFinal !== bobBefore - 2n * ONE_USDC) throw new Error('Bob shielded balance mismatch after unshield');
-  if (aliceFinal !== ONE_USDC) throw new Error(`Alice should hold 1 USDC change, has ${fmt(aliceFinal)}`);
+  if (bobFinal !== bobBefore - AMT.unshield) throw new Error('Bob shielded balance mismatch after unshield');
+  if (aliceFinal !== AMT.aliceKeep) throw new Error(`Alice should hold ${fmt(AMT.aliceKeep)} USDC change, has ${fmt(aliceFinal)}`);
 
   // ── Yield: lendAndShield (USDC → shielded vault shares) and redeemAndShield (shares → USDC, with a fee note) ──
-  const yieldDeployment = loadDeployment('yield-hub.json');
+  const yieldDeployment = loadDeployment(`yield-hub${SUFFIX}.json`);
   if (!yieldDeployment) throw new Error('yield-hub.json not found — run `npm run setup` first');
   const adapter = await ethers.getContractAt('ArmadaYieldAdapter', yieldDeployment.contracts.armadaYieldAdapter);
   const adapterAddress = (await adapter.getAddress()) as `0x${string}`;
@@ -194,16 +261,15 @@ async function main() {
 
   const carolRoot = rootFor(3);
   const carol = await deriveKeyset(carolRoot);
-  const carolEvm = signers[4];
+  const carolEvm = evmActor(4);
   const relayerKeys = await deriveKeyset(rootFor(4));
 
-  console.log('\n[5] Yield lend: Carol deposits 3 USDC from her shielded balance into the vault (lendAndShield)');
-  await shieldNotes(carol.shieldedAddress, [5n * ONE_USDC], carolEvm);
+  console.log(`\n[5] Yield lend: Carol deposits ${fmt(AMT.lend)} USDC from her shielded balance into the vault (lendAndShield)`);
+  await shieldNotes(carol.shieldedAddress, [AMT.carolShield], carolEvm);
   const carolW = await sdk.wallet.fromRootSecret(carolRoot, { creationBlock: deployBlock });
-  await carolW.sync();
-  const carolUsdcBefore = await tokenBalance(carolW, usdcTokenHash);
+  const carolUsdcBefore = await syncUntil(carolW, () => tokenBalance(carolW, usdcTokenHash), (v) => v > 0n, "Carol's shield");
   const lendDest = await destination(carol.shieldedAddress, shareToken);
-  const lendAmount = 3n * ONE_USDC;
+  const lendAmount = AMT.lend;
   const lendPlan = await carolW.planTransfer({
     outputs: [],
     unshield: {
@@ -218,10 +284,9 @@ async function main() {
   const lendHandle = await carolW.prove(lendPlan);
   const lendProveMs = Date.now() - t0;
   const lendCall = buildLendAndShieldCalldata(lendHandle.toTransactionData(), { adapterAddress, ...lendDest });
-  const lendRcpt = await (await carolEvm.sendTransaction({ to: lendCall.to, data: lendCall.data })).wait();
+  const lendRcpt = await (await carolEvm.sendTransaction({ to: lendCall.to, data: lendCall.data, ...nm.override() })).wait();
   if (!lendRcpt || lendRcpt.status !== 1) throw new Error('lendAndShield reverted');
-  await carolW.sync();
-  const carolShares = await tokenBalance(carolW, shareTokenHash);
+  const carolShares = await syncUntil(carolW, () => tokenBalance(carolW, shareTokenHash), (v) => v > 0n, "Carol's share note");
   const carolUsdcAfterLend = await tokenBalance(carolW, usdcTokenHash);
   console.log(`  ✓ lendAndShield ${lendPlan.shape.nullifiers}x${lendPlan.shape.commitments} mined (gas ${lendRcpt.gasUsed}, prove ${lendProveMs} ms)`);
   console.log(`    Carol shielded: ${fmt(carolUsdcAfterLend)} USDC (was ${fmt(carolUsdcBefore)}), ${fmt(carolShares)} ayUSDC shares`);
@@ -263,14 +328,12 @@ async function main() {
     feeShieldCiphertext: feeDest.shieldCiphertext,
     feeAmount,
   });
-  const redeemRcpt = await (await carolEvm.sendTransaction({ to: redeemCall.to, data: redeemCall.data })).wait();
+  const redeemRcpt = await (await carolEvm.sendTransaction({ to: redeemCall.to, data: redeemCall.data, ...nm.override() })).wait();
   if (!redeemRcpt || redeemRcpt.status !== 1) throw new Error('redeemAndShield reverted');
-  await carolW.sync();
-  const relayerW = await sdk.wallet.fromRootSecret(rootFor(4), { creationBlock: deployBlock });
-  await relayerW.sync();
+  const carolSharesFinal = await syncUntil(carolW, () => tokenBalance(carolW, shareTokenHash), (v) => v === 0n, "Carol's redeem");
   const carolUsdcFinal = await tokenBalance(carolW, usdcTokenHash);
-  const carolSharesFinal = await tokenBalance(carolW, shareTokenHash);
-  const relayerFee = await tokenBalance(relayerW, usdcTokenHash);
+  const relayerW = await sdk.wallet.fromRootSecret(rootFor(4), { creationBlock: deployBlock });
+  const relayerFee = await syncUntil(relayerW, () => tokenBalance(relayerW, usdcTokenHash), (v) => v > 0n, "relayer fee note");
   const proceeds = carolUsdcFinal - carolUsdcAfterLend;
   console.log(`  ✓ redeemAndShield ${redeemPlan.shape.nullifiers}x${redeemPlan.shape.commitments} mined (gas ${redeemRcpt.gasUsed}, prove ${redeemProveMs} ms)`);
   console.log(`    Carol shielded: ${fmt(carolUsdcFinal)} USDC (+${fmt(proceeds)} net of fee), ${fmt(carolSharesFinal)} shares; relayer fee note ${fmt(relayerFee)} USDC`);
@@ -287,17 +350,17 @@ async function main() {
     console.log('\nE2E_BLS_SKIP_SHAPES=1: skipping the 19-shape sweep.');
   } else {
     // ── Every shape: a fresh wallet holding exactly N notes spends all of it to M recipients (no change). ──
-    console.log('\n[7] One real proof per circuit shape (19), each verified on-chain');
+    console.log(`\n[7] One real proof per circuit shape (${SWEEP.length}), each verified on-chain`);
     const rows: string[] = [];
     let tag = 10;
-    for (const [n, m] of SHAPES) {
+    for (const [n, m] of SWEEP) {
       const root = rootFor(tag++);
       const owner = await deriveKeyset(root);
-      const evm = signers[10 + (tag % 150)];
-      await shieldNotes(owner.shieldedAddress, Array.from({ length: n }, () => ONE_USDC), evm);
+      const evm = evmActor(10 + (tag % 150));
+      await shieldNotes(owner.shieldedAddress, Array.from({ length: n }, () => AMT.shapeNote), evm);
       const w = await sdk.wallet.fromRootSecret(root, { creationBlock: deployBlock });
-      await w.sync();
-      const total = await balanceOf(w);
+      // Wait for all N notes (each ≥ 99% of the note after the shield fee).
+      const total = await syncUntil(w, () => balanceOf(w), (v) => v >= (BigInt(n) * AMT.shapeNote * 99n) / 100n, `${n} notes for ${n}x${m}`);
       const recipients = await Promise.all(Array.from({ length: m }, (_, j) => deriveKeyset(rootFor(200 + j))));
       const share = total / BigInt(m);
       const outputs = recipients.map((r, j) => ({ to0zk: r.shieldedAddress, amount: j < m - 1 ? share : total - share * BigInt(m - 1) }));

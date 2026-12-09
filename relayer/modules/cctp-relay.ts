@@ -9,6 +9,7 @@
  */
 
 import { ethers } from "ethers";
+import { deploymentsDir } from "../lib/deployments-dir";
 import {
   ChainConfig,
   allChains,
@@ -167,8 +168,7 @@ const HOOK_ROUTER_ABI = [
 // ============ Helpers ============
 
 function loadDeploymentV3(filename: string): DeploymentV3 | null {
-  const deploymentsDir = path.join(__dirname, "../../deployments");
-  const filePath = path.join(deploymentsDir, filename);
+  const filePath = path.join(deploymentsDir(), filename);
 
   if (!fs.existsSync(filePath)) {
     return null;

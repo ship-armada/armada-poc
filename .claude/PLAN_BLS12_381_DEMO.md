@@ -293,14 +293,14 @@ Can start once M1 has frozen the vectors; it doesn't need M2's release until the
 **M3 results (2026-12-08): done.** Branch `feature/674-bls12-381-demo` @ `6559142f` (pushed).
 - **Contracts:**
   - `PoolTypes`: `SNARK_SCALAR_FIELD` is BLS12-381's r. `G1Point {uint256[2] x; uint256[2] y}` and `G2Point {uint256[4] x; uint256[4] y}` use EIP-2537 [hi, lo] words with c0 first. `VerifyingKey` stores `beta2Neg` / `gamma2Neg` / `delta2Neg`.
-  - `SnarkTypes`: rewritten as one G1MSM, one G1ADD and one PAIRING_CHECK, each called with only its EIP-2537 gas price (failed calls are cheap). Inputs must be `< r`.
+  - `SnarkTypes`: rewritten as one G1MSM, one G1ADD and one PAIRING_CHECK, each forwarding the remaining gas (originally exact EIP-2537 prices; changed 2026-12-09, register P2). Inputs must be `< r`.
   - Router "key set" check uses both words. `ZERO_VALUE` = keccak("Railgun") mod r, written in decimal.
   - Poseidon bytecode comes from `scripts/gen-poseidon-bytecode.mjs`, a circomlibjs port that **reproduces main's BN254 libraries byte for byte**. `lib/poseidon_bytecode.json` is replaced in place.
 - **Foundry:** `evm_version = "prague"` (the precompiles need it; each solc version caps its own codegen target). The B8 `bls` profile wasn't needed. A single profile covers everything.
 - **Tests:**
   - **Foundry 968 + 4 new, all passing.**
     - `SnarkVerifier.t.sol` uses a real BLS12-381 1×2 proof fixture, built offline by `scripts/capture/capture-bls-snark-fixture.ts` with a real `BoundParams` hash. It covers the library and the full router with the stored key.
-    - New verifier tests: padding byte, input aliased by +r, c0/c1 swap, and a malformed proof failing within 1M gas.
+    - New verifier tests: padding byte, input aliased by +r, c0/c1 swap, and verification independent of the gas budget (`test_verificationIndependentOfGasBudget`, replacing the earlier cheap-failure test; register P2).
     - `BlsPoseidon.t.sol` checks the on-chain T3/T4, `ZERO_VALUE` and the empty root against the circuits' vectors.
   - **Hardhat 1,109 + 8 new (`test/bls_primitives.ts`), all passing.** Tests use a BLS `buildPoseidon` drop-in (`lib/bls/poseidon.ts`) in place of circomlibjs.
 - **Gas** (1×2, real proof):

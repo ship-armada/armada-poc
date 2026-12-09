@@ -2,6 +2,8 @@
 
 > **Shortcuts register:** every demo-grade shortcut is tracked in `.claude/BLS12_381_DEMO_SHORTCUTS.md`. Update it alongside this plan.
 
+> **Branches:** armada-circuits [`feature/bls12-381`](https://github.com/ship-armada/armada-circuits/tree/feature/bls12-381) · armada-sdk [`feature/bls12-381`](https://github.com/ship-armada/armada-sdk/tree/feature/bls12-381) · armada-poc [`feature/674-bls12-381-demo`](https://github.com/ship-armada/armada-poc/tree/feature/674-bls12-381-demo) (this branch). Demo branches, never merged to `main`.
+
 *Draft 2026-12-08. Goal: Armada running end to end on Sepolia with real Groth16 proofs over BLS12-381, for a demo and for benchmarks against today's BN254 pool. The demo is scripted (no UI); cross-chain is a stretch goal.*
 
 > **Status against #662 / PLAN D1:** D1 (coax1d, 2026-12-06) says BLS12-381 is "not pursued" unless the PQ benchmarks fail *and* the advisory clears the curve. This plan is the costed fallback. Get team sign-off (comment on #662) before spending on it.
@@ -604,4 +606,4 @@ For comparison, PLAN §1's "2–3 months plus audit" is the *production* port: a
 ## 7. Open questions
 1. Is the team OK spending on this given D1? Post on #662 first?
 
-Resolved 2026-12-08: scripted demo only (no interface); cross-chain is stretch S1; this plan lives in the POC's `.claude/` folder.
+Resolved 2026-12-08: scripted demo only (no interface); cross-chain is stretch S1; this plan lives in the POC's `.claude/` folder on the demo branch `feature/674-bls12-381-demo`, next to the work it tracks.

@@ -60,12 +60,12 @@ Every shortcut, stub, placeholder, simplifying assumption or non-production-grad
 
 | ID | Where | Shortcut | What production needs | Status |
 |---|---|---|---|---|
-| I1 | poc | The stock Railgun engine is disabled (`lib/sdk/init.ts` throws). Everything built on it is unusable on the branch: relayer boot (`relayer/modules/railgun-wallet.ts`), stock capture / e2e scripts, `scripts/derive_relayer_railgun_address.ts`, the `lib/sdk` stock helpers. | Port the relayer (and relayer-v2 in its own repo) to an `@armada/sdk` identity; remove or port the stock tooling. | open |
-| I2 | poc | The relayer cannot start on this branch, so there are no relayed, gasless or cross-chain flows. | As I1; prerequisite for stretch S1 (cross-chain). | open |
+| I1 | poc | The stock Railgun engine is disabled (`lib/sdk/init.ts` throws). ~~Relayer boot~~ is ported (poc `8dc7f49a`: `relayer/modules/armada-identity.ts`; gasless/redeem verifiers use the SDK's `reconstructShieldNpk`). Still on the stock engine and unusable on the branch: `relayer/modules/railgun-wallet.ts` (now unused), stock capture / e2e scripts, `scripts/derive_relayer_railgun_address.ts`, the `lib/sdk` stock helpers. **relayer-v2 (separate repo, the production target) is not ported.** | Port relayer-v2; remove or port the remaining stock tooling. | open (POC relayer ported) |
+| I2 | poc | ~~The relayer cannot start on this branch~~: fixed for the POC relayer (poc `8dc7f49a`). CCTP relay is verified both directions locally (mock mode). **Not yet exercised:** relayed `/relay` submissions with a broadcaster fee, gasless shield relay, and Iris (real CCTP) mode with BLS12-381. | E2E through `/relay` with fees; Sepolia run in real CCTP mode (M6). | open (relay path untested) |
 | I3 | poc | `e2e-bls.ts` is narrow: self-submitted (no relayer), broadcaster fee 0 (fee-verification path not exercised), `MemoryStorageAdapter`, fixed test seeds, small amounts. | E2E through the relayer with fees, persistent storage, and realistic amounts and tree sizes. | open |
-| I4 | poc | Never exercised with real BLS12-381 proofs: ~~yield lend / redeem~~ (done in S6, poc `cc164980`, local), gasless shield, cross-chain shield and unshield, relayer fee verification (the relayer-side broadcaster fee; the yield redeem's contract-side fee note *is* exercised). Hardhat covers the rest with `PrivacyPoolProofBypass`. | Real-proof e2e for each remaining path. | open (yield done) |
+| I4 | poc | Never exercised with real BLS12-381 proofs: ~~yield lend / redeem~~ (done in S6, poc `cc164980`, local), gasless shield, ~~cross-chain shield and unshield~~ (done in S1, poc `8dc7f49a`, local), relayer fee verification (the relayer-side broadcaster fee; the yield redeem's contract-side fee note *is* exercised). Hardhat covers the rest with `PrivacyPoolProofBypass`. | Real-proof e2e for each remaining path. | open (yield done) |
 | I5 | poc | `scripts/fetch-circuits.sh` is pinned to the UNSAFE `v0.1.0-bls-dev` release (453 MB tarball). | Pin to the ceremony release (C1); a hosting plan for browser artifact downloads. | open |
-| I6 | poc | The secrets-hook `ALLOWED_FILES` gained public-data entries (Poseidon bytecode, field-modulus files, BLS keyset test vectors). | Re-check the entries if the branch is ever merged. | accepted (public data) |
+| I6 | poc | The secrets-hook `ALLOWED_FILES` gained public-data entries (Poseidon bytecode, field-modulus files, BLS keyset test vectors, the relayer identity test's public test mnemonics). | Re-check the entries if the branch is ever merged. | accepted (public data) |
 
 ## Benchmarks and strategy
 
@@ -80,5 +80,6 @@ Every shortcut, stub, placeholder, simplifying assumption or non-production-grad
 | Date | Change |
 |---|---|
 | 2026-12-09 | Register created from the M0–M5 review. P2 and S3 being fixed now; S1 recorded for later. |
+| 2026-12-09 | Relayer ported to an @armada/sdk identity; cross-chain shield + unshield verified locally (S1, poc `8dc7f49a`). I1 / I2 / I4 narrowed; I6 extended. |
 | 2026-12-09 | Yield lend/redeem exercised with real proofs (S6, poc `cc164980`); I4 narrowed. |
 | 2026-12-09 | P2 fixed (poc `7cc82f38`). S3 fixed (sdk `841094e5`; POC pin `f1c1070f`). Local e2e re-run on both: all 19 shapes pass, gas unchanged (1×2 transfer 1.18M, 8×4 1.57M). |

@@ -449,6 +449,12 @@ Use the PQ `BENCHMARKS.md` method so the numbers line up with both the BN254 and
 
 ### Stretch
 - **S1:** OP Sepolia client (new field constant, redeploy, link) and a cross-chain shield/unshield.
+  - **Done locally (2026-12-09, poc `8dc7f49a`).**
+  - **Relayer:** boots from an `@armada/sdk` identity via `relayer/modules/armada-identity.ts`, which keeps the stock wallet's boot checks (mnemonic, `BROADCASTER_RAILGUN_ADDRESS` cross-check). The gasless and redeem fee verifiers recompute the fee-note npk with the SDK's BLS12-381 `reconstructShieldNpk`. Relayer tests: 205 pass.
+  - **`scripts/capture/e2e-bls-xchain.ts` passes** against the relayer in mock CCTP mode:
+    - client → hub `crossChainShield` 5 USDC, delivered by the relayer, 4.975 USDC visible to the hub wallet;
+    - hub → client `atomicCrossChainUnshield` 2 USDC with a real proof binding (recipient, domain, maxFee): shape 1×2, 1,309,535 gas, 3.2 s to prove, delivered to the client-chain recipient in about 3 s.
+  - The client contracts needed no change. For Sepolia: deploy client(s) with the hub and run the relayer with `CCTP_MODE=real` (Iris).
 - **S2:** *(dropped 2026-12-08: a scripted demo is enough)* armada-interface pointed at the `bls1` instance.
 - **S3:** per-shape verifier contracts with VK constants baked in (possibly built from the codeberg generator, after vetting it) as an optimized gas variant.
 - **S4:** wasm or Rust Poseidon for the SDK, if TS hashing slows sync or proving.

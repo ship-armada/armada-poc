@@ -1,5 +1,7 @@
 # BLS12-381 Armada Demo: Execution Plan
 
+> **Shortcuts register:** every demo-grade shortcut is tracked in `.claude/BLS12_381_DEMO_SHORTCUTS.md`. Update it alongside this plan.
+
 *Draft 2026-12-08. Goal: Armada running end to end on Sepolia with real Groth16 proofs over BLS12-381, for a demo and for benchmarks against today's BN254 pool. The demo is scripted (no UI); cross-chain is a stretch goal.*
 
 > **Status against #662 / PLAN D1:** D1 (coax1d, 2026-12-06) says BLS12-381 is "not pursued" unless the PQ benchmarks fail *and* the advisory clears the curve. This plan is the costed fallback. Get team sign-off (comment on #662) before spending on it.
@@ -162,7 +164,7 @@ Show that every tool handles BLS12-381 before committing.
     | 20 gwei | $7.02 | $30.66 | $32.38 |
 
     Relayer, shield and CCTP fees come on top and aren't gas.
-- **Finding for M3:** a failing EIP-2537 call (bad encoding, off-curve point) consumes *all* gas forwarded to it (1.04B in the Foundry test). The pool's verifier should forward a bounded, input-size-derived gas amount to each precompile, not `gas()`.
+- **Finding for M3** *(superseded 2026-12-09, register P2: the verifier forwards the remaining gas, because hard-coded prices could brick the immutable pool)*: a failing EIP-2537 call (bad encoding, off-curve point) consumes *all* gas forwarded to it (1.04B in the Foundry test). The pool's verifier should forward a bounded, input-size-derived gas amount to each precompile, not `gas()`.
 - Proving-speed proxy: 60k-constraint multiplication chain (no Poseidon/EdDSA), snarkjs 0.7.6, Node 22.14, 3 runs, Apple M3 (8 cores, 8 GB):
 
   | | BN254 | BLS12-381 | Ratio |

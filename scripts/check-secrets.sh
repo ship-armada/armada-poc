@@ -17,6 +17,7 @@ ALLOWED_FILES=(
   "specs/TX_SIGNING.md"             # BN254 field-order, Baby Jubjub subgroup order, and boundary test vectors (publicly known math)
   "config/secrets.env.template"  # Placeholder mnemonic ("word word word..."); real secret lives in gitignored secrets.env
   "relayer/test/modules/railgun-wallet.test.ts"  # Anvil's publicly-known test mnemonic — required to prove deterministic derivation
+  "relayer/test/modules/armada-identity.test.ts"  # Anvil's and BIP39's publicly-known test mnemonics — deterministic derivation + address cross-check
   "scripts/multicall3-bytecode.ts"  # Canonical Multicall3 public runtime bytecode (not a key) — etched onto local Anvil
   "scripts/capture/vectors/keyset-vectors.json"  # Phase 0 keyset vectors derived from FIXED TEST SEEDS (not real secrets); the live-testnet crosscheck stores only the public 0zk address
   "scripts/capture/vectors/keyset-vectors-bls12381.json"  # BLS12-381 demo keyset vectors from the same FIXED TEST SEEDS (reference-generated; not real secrets)

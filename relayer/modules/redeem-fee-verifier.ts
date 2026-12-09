@@ -16,7 +16,7 @@
  *
  * How:
  *   A shield note's public key is a deterministic commitment `npk = Poseidon(masterPublicKey, random)`
- *   (`ShieldNote.getNotePublicKey`). The masterPublicKey is public (it's in a 0zk address); the
+ *   (`reconstructShieldNpk` in @armada/sdk). The masterPublicKey is public (it's in a 0zk address); the
  *   per-note `random` is the secret blinding factor. The frontend generated this fee note to the
  *   relayer's address and passes the `random` alongside the /relay request (the relayer is the note's
  *   recipient — it would decrypt this same `random` during normal balance sync, so nothing new leaks).
@@ -29,7 +29,10 @@
  */
 
 import { ethers } from "ethers";
-import { RailgunWallet, ShieldNote } from "@railgun-community/engine";
+// BLS12-381 demo branch (#674): the fee note's npk is recomputed with @armada/sdk (BLS12-381 Poseidon), not the
+// BN254 stock engine.
+import { reconstructShieldNpk } from "@armada/sdk";
+import type { RelayerShieldedWallet } from "../lib/relayer-shielded-wallet";
 import { RelayError } from "../types";
 import { REDEEM_AND_SHIELD_ABI } from "../lib/transact-shape";
 
@@ -38,7 +41,7 @@ const REDEEM_IFACE = new ethers.Interface(REDEEM_AND_SHIELD_ABI);
 
 export interface RedeemFeeVerifierContext {
   /** The relayer's loaded Railgun wallet — supplies the master public key the fee note must match. */
-  wallet: RailgunWallet;
+  wallet: RelayerShieldedWallet;
 }
 
 export interface RedeemFeeVerifyRequest {
@@ -93,7 +96,7 @@ export function verifyRedeemFee(
   // Recompute the note public key the fee note WOULD have if it were shielded to us with this random.
   let expectedNpk: bigint;
   try {
-    expectedNpk = ShieldNote.getNotePublicKey(ctx.wallet.masterPublicKey, feeShieldRandom);
+    expectedNpk = reconstructShieldNpk(ctx.wallet.masterPublicKey, feeShieldRandom);
   } catch (e: any) {
     throw new RelayError(
       "INVALID_DATA",

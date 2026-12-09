@@ -41,7 +41,7 @@
  */
 
 import { ContractTransaction, ethers } from "ethers";
-import { RailgunWallet } from "@railgun-community/engine";
+import type { RelayerShieldedWallet } from "../lib/relayer-shielded-wallet";
 import { ChainType, TXIDVersion } from "@railgun-community/shared-models";
 import { RelayError } from "../types";
 import {
@@ -66,8 +66,11 @@ import type { ReceiverNoteKeys, TokenDataGetter, Chain } from "@armada/sdk";
 export type ArmadaBroadcasterIdentity = ReceiverNoteKeys;
 
 export interface VerifierContext {
-  /** The relayer's loaded Railgun wallet — supplies the viewing key used for decryption. */
-  wallet: RailgunWallet;
+  /**
+   * The relayer's shielded identity. The stock path decrypts with its engine helper; the armada path only
+   * needs `armadaBroadcaster` (below). On the BLS12-381 demo branch this is the @armada/sdk-derived identity.
+   */
+  wallet: RelayerShieldedWallet;
   /** PrivacyPool contract address on the hub chain. SDK uses this to ABI-decode the calldata. */
   privacyPoolAddress: string;
   /** Hub chain ID — wrapped into the `Chain` shape the SDK helper expects. */
@@ -258,6 +261,9 @@ export async function verifyBroadcasterFee(
       //
       // `useRelayAdapt: false` — vanilla `transact(...)`, decoded with the RailgunSmartWallet ABI.
       // Wrapper functions need useRelayAdapt routing extensions; out of scope for A2 (see header).
+      if (!ctx.wallet.extractFirstNoteERC20AmountMap) {
+        throw new Error("stock-engine wallet unavailable (BLS12-381 demo branch): set armadaBroadcaster");
+      }
       amountMap = await ctx.wallet.extractFirstNoteERC20AmountMap(
         TXIDVersion.V2_PoseidonMerkle,
         chain,

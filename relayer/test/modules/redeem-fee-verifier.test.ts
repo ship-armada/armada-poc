@@ -3,7 +3,8 @@
 
 import { expect } from "chai";
 import { ethers } from "ethers";
-import { RailgunWallet, ShieldNote } from "@railgun-community/engine";
+import { reconstructShieldNpk } from "@armada/sdk";
+import type { RelayerShieldedWallet } from "../../lib/relayer-shielded-wallet";
 import { verifyRedeemFee, type RedeemFeeVerifierContext } from "../../modules/redeem-fee-verifier";
 import { REDEEM_AND_SHIELD_ABI } from "../../lib/transact-shape";
 import { RelayError } from "../../types";
@@ -19,8 +20,8 @@ const RANDOM_A = "0x" + "ab".repeat(16);
 const RANDOM_B = "0x" + "cd".repeat(16);
 
 /** Wallet stub — verifyRedeemFee only reads masterPublicKey. */
-function stubWallet(masterPublicKey: bigint): RailgunWallet {
-  return { masterPublicKey } as unknown as RailgunWallet;
+function stubWallet(masterPublicKey: bigint): RelayerShieldedWallet {
+  return { masterPublicKey };
 }
 function ctxFor(mpk: bigint): RedeemFeeVerifierContext {
   return { wallet: stubWallet(mpk) };
@@ -67,7 +68,7 @@ function encodeRedeemCalldata(feeNpk: bigint, feeAmount: bigint): string {
 
 /** The npk a fee note shielded to `mpk` with `random` would carry — mirrors the frontend. */
 function noteKey(mpk: bigint, random: string): bigint {
-  return ShieldNote.getNotePublicKey(mpk, random);
+  return reconstructShieldNpk(mpk, random);
 }
 
 describe("verifyRedeemFee", () => {

@@ -9,7 +9,7 @@
  * the fee note is addressed to US before paying gas — the same guarantee `redeem-fee-verifier.ts`
  * provides for `redeemAndShield`, and it reuses the same primitive:
  *
- *   A shield note's public key is `npk = Poseidon(masterPublicKey, random)` (`ShieldNote.getNotePublicKey`).
+ *   A shield note's public key is `npk = Poseidon(masterPublicKey, random)` (`reconstructShieldNpk` in @armada/sdk).
  *   The frontend built the relayer fee note to our published 0zk and sends the per-note `random`
  *   (`feeShieldRandom`) on the /relay request (we're the note's recipient — we'd decrypt this same
  *   random during normal balance sync, so nothing new leaks). We recompute `Poseidon(ourMasterPublicKey,
@@ -30,7 +30,10 @@
  */
 
 import { ethers } from "ethers";
-import { RailgunWallet, ShieldNote } from "@railgun-community/engine";
+// BLS12-381 demo branch (#674): the fee note's npk is recomputed with @armada/sdk (BLS12-381 Poseidon), not the
+// BN254 stock engine.
+import { reconstructShieldNpk } from "@armada/sdk";
+import type { RelayerShieldedWallet } from "../lib/relayer-shielded-wallet";
 import { RelayError } from "../types";
 
 // ============ Selectors ============
@@ -74,7 +77,7 @@ export interface GaslessVerifierContext {
    */
   wrappersByChain: Map<number, string>;
   /** The relayer's loaded Railgun wallet — supplies the master public key the fee note must match. */
-  wallet: RailgunWallet;
+  wallet: RelayerShieldedWallet;
 }
 
 export interface GaslessVerifyRequest {
@@ -123,7 +126,7 @@ export function verifyGaslessFee(
   }
   let expectedNpk: bigint;
   try {
-    expectedNpk = ShieldNote.getNotePublicKey(ctx.wallet.masterPublicKey, feeShieldRandom);
+    expectedNpk = reconstructShieldNpk(ctx.wallet.masterPublicKey, feeShieldRandom);
   } catch (e: any) {
     throw new RelayError(
       "INVALID_DATA",

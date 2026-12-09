@@ -3,7 +3,8 @@
 
 import { expect } from "chai";
 import { ethers } from "ethers";
-import { RailgunWallet, ShieldNote } from "@railgun-community/engine";
+import { reconstructShieldNpk } from "@armada/sdk";
+import type { RelayerShieldedWallet } from "../../lib/relayer-shielded-wallet";
 import {
   GASLESS_SHIELD_SELECTOR,
   GASLESS_CROSS_CHAIN_SHIELD_SELECTOR,
@@ -33,8 +34,8 @@ const TOKEN = "0x" + "15".repeat(20);
 const INTENT_SIG = "0x" + "dd".repeat(65);
 
 /** Wallet stub — verifyGaslessFee only reads masterPublicKey. */
-function stubWallet(masterPublicKey: bigint): RailgunWallet {
-  return { masterPublicKey } as unknown as RailgunWallet;
+function stubWallet(masterPublicKey: bigint): RelayerShieldedWallet {
+  return { masterPublicKey };
 }
 function ctx(mpk: bigint = RELAYER_MPK): GaslessVerifierContext {
   return {
@@ -48,7 +49,7 @@ function ctx(mpk: bigint = RELAYER_MPK): GaslessVerifierContext {
 
 /** The npk a fee note shielded to `mpk` with `random` would carry — mirrors the frontend. */
 function noteKey(mpk: bigint, random: string): bigint {
-  return ShieldNote.getNotePublicKey(mpk, random);
+  return reconstructShieldNpk(mpk, random);
 }
 
 // New-shape ABIs, kept here separately so a divergence from the source surfaces as a test failure.

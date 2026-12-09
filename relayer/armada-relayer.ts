@@ -20,14 +20,14 @@ import { armadaRelayerSettings, allChains, hubChain, clientChains } from "./conf
 import { WalletManager } from "./modules/wallet-manager";
 import { FeeCalculator } from "./modules/fee-calculator";
 import { PrivacyRelay } from "./modules/privacy-relay";
-import { RelayerRailgunWallet } from "./modules/railgun-wallet";
+import type { RelayerShieldedWallet } from "./lib/relayer-shielded-wallet";
 import { HttpApi } from "./modules/http-api";
 import { Counters } from "./modules/counters";
 import { IdempotencyStore } from "./modules/idempotency-store";
 import { CctpDeliveryStore } from "./modules/cctp-delivery-store";
 import { CCTPRelayModule } from "./modules/cctp-relay";
 import { IrisRelayModule } from "./modules/iris-relay";
-import { deriveBroadcasterIdentity } from "./modules/broadcaster-fee-verifier";
+import { deriveRelayerArmadaIdentity } from "./modules/armada-identity";
 import type { PrivacyPoolDeployment, CCTPDeployment, RelayerHealth } from "./types";
 import { getNetworkConfig } from "../config/networks";
 import { selectedBackend } from "../lib/sdk/shielded-identity";
@@ -203,13 +203,20 @@ async function main() {
   await walletManager.initialize();
   console.log();
 
-  // Initialize the relayer's Railgun (0zk) wallet — engine boot + mnemonic-derived wallet.
+  // Derive the relayer's 0zk identity from its mnemonic. BLS12-381 demo branch (#674): derived with @armada/sdk
+  // (BLS12-381 / Jubjub); the BN254-only stock engine is disabled (lib/sdk/init.ts).
   // MUST precede FeeCalculator so the derived address is published on `/fees` from the first
-  // request, and MUST precede PrivacyRelay so broadcaster-fee verification has a viewing key.
-  console.log("[armada] Initializing relayer Railgun wallet...");
-  const railgunWallet = new RelayerRailgunWallet();
-  const { walletId: railgunWalletId, railgunAddress } = await railgunWallet.initialize();
-  console.log(`  Wallet ID: ${railgunWalletId.slice(0, 16)}...`);
+  // request, and MUST precede PrivacyRelay so fee verification has the relayer's keys.
+  if (selectedBackend() !== "armada") {
+    throw new Error("BLS12-381 demo branch (#674): SDK_BACKEND=stock is unsupported; the stock engine is BN254-only.");
+  }
+  console.log("[armada] Deriving relayer shielded identity (@armada/sdk)...");
+  const relayerIdentity = await deriveRelayerArmadaIdentity(
+    armadaRelayerSettings.railgunWalletMnemonic,
+    armadaRelayerSettings.broadcasterRailgunAddress,
+  );
+  const railgunAddress = relayerIdentity.shieldedAddress;
+  const relayerShieldedWallet: RelayerShieldedWallet = { masterPublicKey: relayerIdentity.masterPublicKey };
   console.log(`  Broadcaster address: ${railgunAddress}`);
   console.log();
 
@@ -261,21 +268,11 @@ async function main() {
     }
   }
 
-  // Under SDK_BACKEND=armada, route broadcaster-fee verification through @armada/sdk's native
-  // decode API instead of the stock engine helper. Derive the broadcaster identity from the SAME
-  // mnemonic as the stock 0zk wallet so both backends verify against the same address. Presence of
-  // this field in the verifier context flips the path; stock remains the default when unset.
-  const armadaBroadcaster =
-    selectedBackend() === "armada"
-      ? await deriveBroadcasterIdentity(
-          armadaRelayerSettings.railgunWalletMnemonic.trim(),
-        )
-      : undefined;
-  if (armadaBroadcaster) {
-    console.log(
-      "[armada] SDK_BACKEND=armada — broadcaster-fee verification via @armada/sdk decode API",
-    );
-  }
+  // Broadcaster-fee verification runs through @armada/sdk's native decode API (the stock engine helper is BN254-only
+  // and disabled on the BLS12-381 demo branch, #674). The identity is derived from the relayer mnemonic, so it
+  // matches the 0zk address published on `/fees`.
+  const armadaBroadcaster = relayerIdentity.broadcaster;
+  console.log("[armada] Broadcaster-fee verification via @armada/sdk decode API");
 
   // Initialize privacy relay. Multi-chain — receives requests from any configured chain,
   // dispatches via the right provider, fee-verifies via the right path.
@@ -285,13 +282,13 @@ async function main() {
     feeCalculators,
     allowedTargetsByChain,
     {
-      wallet: railgunWallet.getWallet(),
+      wallet: relayerShieldedWallet,
       privacyPoolAddress: hubAddresses.privacyPool,
       hubChainId: netConfig.hub.chainId,
       usdcAddress: hubAddresses.usdc,
-      ...(armadaBroadcaster ? { armadaBroadcaster } : {}),
+      armadaBroadcaster,
     },
-    { wrappersByChain, wallet: railgunWallet.getWallet() },
+    { wrappersByChain, wallet: relayerShieldedWallet },
     counters,
   );
 
@@ -420,11 +417,6 @@ async function main() {
       await httpApi.stop();
     } catch (err) {
       console.error("[armada] Error during HTTP API shutdown:", err);
-    }
-    try {
-      await railgunWallet.shutdown();
-    } catch (err) {
-      console.error("[armada] Error during Railgun engine shutdown:", err);
     }
     clearTimeout(forceExit);
     process.exit(0);

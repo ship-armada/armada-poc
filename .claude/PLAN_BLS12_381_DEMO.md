@@ -452,6 +452,11 @@ Use the PQ `BENCHMARKS.md` method so the numbers line up with both the BN254 and
 - **S2:** *(dropped 2026-12-08: a scripted demo is enough)* armada-interface pointed at the `bls1` instance.
 - **S3:** per-shape verifier contracts with VK constants baked in (possibly built from the codeberg generator, after vetting it) as an optimized gas variant.
 - **S4:** wasm or Rust Poseidon for the SDK, if TS hashing slows sync or proving.
+- **S6 (added 2026-12-09): yield with real proofs. Done** (poc `cc164980`, local). `e2e-bls.ts` sections [5] and [6], armada SDK only:
+  - **lend:** `lendAndShield` takes Carol's shielded USDC into a shielded vault-share note. The proof binds the re-shield destination through `encodeYieldDepositBinding`. Shape 1×2, 2,087,858 gas, 2.0 s to prove.
+  - **redeem:** `redeemAndShield` takes shares back to shielded USDC, with a 0.01 USDC contract-side fee note to a relayer 0zk (`encodeYieldRedeemBinding`). Shape 1×1, 1,599,388 gas, 1.8 s to prove.
+  - Checks: Carol's share note equals the shares the adapter minted, and her proceeds plus the fee equal the vault's payout (from the adapter's own events). The relayer's fee note is visible to its wallet.
+  - The vault's first deposit permanently locks 1 ayUSDC (#365, first-depositor inflation defence), so a first lend of 3 USDC yields 2 shares. That is intended.
 - **S5:** SALT feasibility note: FROST over Jubjub (ZF `reddsa` has FROST(Jubjub, BLAKE2b-512)), and what changes would be needed for EdDSA-*Poseidon* over Jubjub.
 
 ---

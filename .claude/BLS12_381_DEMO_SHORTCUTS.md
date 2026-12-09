@@ -63,7 +63,7 @@ Every shortcut, stub, placeholder, simplifying assumption or non-production-grad
 | I1 | poc | The stock Railgun engine is disabled (`lib/sdk/init.ts` throws). Everything built on it is unusable on the branch: relayer boot (`relayer/modules/railgun-wallet.ts`), stock capture / e2e scripts, `scripts/derive_relayer_railgun_address.ts`, the `lib/sdk` stock helpers. | Port the relayer (and relayer-v2 in its own repo) to an `@armada/sdk` identity; remove or port the stock tooling. | open |
 | I2 | poc | The relayer cannot start on this branch, so there are no relayed, gasless or cross-chain flows. | As I1; prerequisite for stretch S1 (cross-chain). | open |
 | I3 | poc | `e2e-bls.ts` is narrow: self-submitted (no relayer), broadcaster fee 0 (fee-verification path not exercised), `MemoryStorageAdapter`, fixed test seeds, small amounts. | E2E through the relayer with fees, persistent storage, and realistic amounts and tree sizes. | open |
-| I4 | poc | Never exercised with real BLS12-381 proofs: yield lend / redeem, gasless shield, cross-chain shield and unshield, relayer fee verification. Hardhat covers them with `PrivacyPoolProofBypass`. | Real-proof e2e for each (yield = planned stretch S6). | open |
+| I4 | poc | Never exercised with real BLS12-381 proofs: ~~yield lend / redeem~~ (done in S6, poc `cc164980`, local), gasless shield, cross-chain shield and unshield, relayer fee verification (the relayer-side broadcaster fee; the yield redeem's contract-side fee note *is* exercised). Hardhat covers the rest with `PrivacyPoolProofBypass`. | Real-proof e2e for each remaining path. | open (yield done) |
 | I5 | poc | `scripts/fetch-circuits.sh` is pinned to the UNSAFE `v0.1.0-bls-dev` release (453 MB tarball). | Pin to the ceremony release (C1); a hosting plan for browser artifact downloads. | open |
 | I6 | poc | The secrets-hook `ALLOWED_FILES` gained public-data entries (Poseidon bytecode, field-modulus files, BLS keyset test vectors). | Re-check the entries if the branch is ever merged. | accepted (public data) |
 
@@ -80,4 +80,5 @@ Every shortcut, stub, placeholder, simplifying assumption or non-production-grad
 | Date | Change |
 |---|---|
 | 2026-12-09 | Register created from the M0–M5 review. P2 and S3 being fixed now; S1 recorded for later. |
+| 2026-12-09 | Yield lend/redeem exercised with real proofs (S6, poc `cc164980`); I4 narrowed. |
 | 2026-12-09 | P2 fixed (poc `7cc82f38`). S3 fixed (sdk `841094e5`; POC pin `f1c1070f`). Local e2e re-run on both: all 19 shapes pass, gas unchanged (1×2 transfer 1.18M, 8×4 1.57M). |

@@ -33,7 +33,7 @@ const ZERO_CIPHERTEXT = {
 
 // Minimal zeroed Transaction struct — the verifier never inspects arg 0, only the fee fields.
 const DUMMY_TRANSACTION = {
-  proof: { a: { x: 0n, y: 0n }, b: { x: [0n, 0n], y: [0n, 0n] }, c: { x: 0n, y: 0n } },
+  proof: { a: { x: [0n, 0n], y: [0n, 0n] }, b: { x: [0n, 0n, 0n, 0n], y: [0n, 0n, 0n, 0n] }, c: { x: [0n, 0n], y: [0n, 0n] } },
   merkleRoot: ethers.ZeroHash,
   nullifiers: [],
   commitments: [],

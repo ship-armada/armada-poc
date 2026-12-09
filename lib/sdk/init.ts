@@ -229,10 +229,23 @@ const engineDebugger = {
  *                 single-process lock). The caller owns creating the directory if needed.
  * @returns Initialized RailgunEngine instance
  */
+/**
+ * BLS12-381 demo branch (#674): the stock Railgun engine is disabled. Typed as `boolean` (not the literal
+ * `false`) so the original initialisation below stays type-checked; there is deliberately no env override.
+ */
+const STOCK_ENGINE_ENABLED: boolean = false;
+
+/** Thrown by initializeEngine on the BLS12-381 demo branch: the stock Railgun engine is BN254-only. */
+export const STOCK_ENGINE_DISABLED_MESSAGE =
+  'BLS12-381 demo branch (#674): the stock Railgun engine hashes and signs over BN254 and cannot talk to the ' +
+  'BLS12-381 pool. Use @armada/sdk (createArmadaSdk) instead.';
+
 export async function initializeEngine(
   walletSource: string = 'cctppoc',
   dbPath: string = DEFAULT_DB_PATH
 ): Promise<RailgunEngine> {
+  // Fail loudly rather than produce BN254 notes, keys or proofs the BLS12-381 contracts would reject.
+  if (!STOCK_ENGINE_ENABLED) throw new Error(STOCK_ENGINE_DISABLED_MESSAGE);
   if (engine) {
     console.log('Engine already initialized');
     return engine;

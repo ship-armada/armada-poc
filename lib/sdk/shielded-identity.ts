@@ -1,11 +1,14 @@
 // ABOUTME: Backend-selectable shielded-identity derivation — routes 0zk address derivation to the
-// ABOUTME: stock Railgun engine or the new @armada/sdk, chosen by the SDK_BACKEND env flag (default stock).
+// ABOUTME: stock Railgun engine or the new @armada/sdk, chosen by the SDK_BACKEND env flag (default armada on the BLS12-381 demo branch).
 
 export type SdkBackend = 'stock' | 'armada';
 
-/** The active backend, from SDK_BACKEND (default 'stock' — nothing changes until we opt in). */
+/**
+ * The active backend, from SDK_BACKEND. BLS12-381 demo branch (#674): defaults to 'armada' — the stock engine is
+ * BN254-only and disabled (lib/sdk/init.ts).
+ */
 export function selectedBackend(): SdkBackend {
-  return process.env.SDK_BACKEND === 'armada' ? 'armada' : 'stock';
+  return process.env.SDK_BACKEND === 'stock' ? 'stock' : 'armada';
 }
 
 /**

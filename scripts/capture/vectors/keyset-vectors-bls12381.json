@@ -1,0 +1,76 @@
+{
+  "vectorType": "keyset",
+  "primitive": "key-derivation (ARMADA_SDK.md \u00a72)",
+  "provisional": false,
+  "vectors": [
+    {
+      "name": "all-ones",
+      "rootSecret": "0x0101010101010101010101010101010101010101010101010101010101010101",
+      "internalMnemonic": "absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice comic",
+      "encryptionKey": "0x0101010101010101010101010101010101010101010101010101010101010101",
+      "keyset": {
+        "masterPublicKey": "0x5521d474a3b32f83ea3ff8004bb3b650c640150fb2cecc69b789d0991d66b0a2",
+        "nullifyingKey": "0x70ee5dc8a3e02eecf42c1ede80d2005645c71a24614e7fbaf47980b925a6e6e9",
+        "spendingPublicKey": [
+          "0x640d3da23ea7a803b1744d7d5611d111e097ce3f4c779747adbc3bb2d13bf2ba",
+          "0x0b67515c686476a04c16b320fac033583450c00c485f3b4db8789b43a5023624"
+        ],
+        "spendingPrivateKey": "0x1d7ece51b13ec9691c17b10b065592a4b82456ece9136c1ba55d7f3260f27d31",
+        "viewingPublicKey": "0xfae25da31c503ac0c6b871c4304bb4ce9c02a7bef73b1efb737d8c7778ced196",
+        "viewingPrivateKey": "0x90c6e52b6b298623bfe1213645e06c141e3690f40baf05e92c4a2b27517372eb",
+        "shieldedAddress": "0zk1q92jr4r55wejlql28luqqjankegvvsq4p7evanrfk7yapxgav6c29rv7j6fe3z53llawyhdrr3gr4sxxhpcugvztkn8fcq48hmmnk8hmwd7ccamcemgev6y8spn"
+      },
+      "derivation": {
+        "path": "rootSecret -> deriveInternalMnemonic (BIP-39 entropyToMnemonic) -> createWalletFromMnemonic(index=0)",
+        "note": "Phase-1 mnemonic-shim path (apps/armada-interface/src/lib/crypto/kdf.ts). encryptionKey does NOT affect identity."
+      }
+    },
+    {
+      "name": "counting-1..32",
+      "rootSecret": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+      "internalMnemonic": "absurd avoid scissors anxiety gather lottery category door army half long cage bachelor another expect people blade school educate curtain scrub monitor lady beyond",
+      "encryptionKey": "0x0101010101010101010101010101010101010101010101010101010101010101",
+      "keyset": {
+        "masterPublicKey": "0x23f3b98708d31f1e90f3658b0e091be2c7f94d2ea79cefaa04c01a578f06c0c0",
+        "nullifyingKey": "0x34349fb9302f365f045723c45407e430f0026c545e29a2c67d72905f87212c77",
+        "spendingPublicKey": [
+          "0x02e446a0b8665989434dccd24b85e6f8b76c46b0ea4870ce9f84dccfc77f6889",
+          "0x45b60de8c968458ae9c41db41c946d4eb34bb33c4ddbb23db7b193350f3c6be5"
+        ],
+        "spendingPrivateKey": "0x464765b5b2460089103ef03e6585341e513f9a64333d7c3a89700f4815f6b2d2",
+        "viewingPublicKey": "0xbd4c4cce9c2d8e7ccc1794721b4e3e645ec5b0364477dc4b97b9181bff82cd43",
+        "viewingPrivateKey": "0x3c7bed95da598191dd41490d00b5c5ff251f8327275d6037ee2cd5ea470125e7",
+        "shieldedAddress": "0zk1qy3l8wv8prf3785s7djckrsfr03v072d96neema2qnqp54u0qmqvprv7j6fe3z53l775cnxwnskculxvz728yx6w8ej9a3dsxez80hztj7u3sxllstx5x6vpx9l"
+      },
+      "derivation": {
+        "path": "rootSecret -> deriveInternalMnemonic (BIP-39 entropyToMnemonic) -> createWalletFromMnemonic(index=0)",
+        "note": "Phase-1 mnemonic-shim path (apps/armada-interface/src/lib/crypto/kdf.ts). encryptionKey does NOT affect identity."
+      }
+    },
+    {
+      "name": "fixed-pseudorandom",
+      "rootSecret": "0xa3f291c8b7e0d4569a1f2e3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+      "internalMnemonic": "physical nest impulse hurt ask clip half total detail food olympic valve just fan spread kid tiger lesson shy foil seven pudding planet brass",
+      "encryptionKey": "0x0101010101010101010101010101010101010101010101010101010101010101",
+      "keyset": {
+        "masterPublicKey": "0x35e011c03c193a08ac29749e301666b4f15c2fe278b227d2c57af6a0489f054a",
+        "nullifyingKey": "0x419a6c650b7e0e9e5270cfceecf6233c5a39110f364781437d352307952f1f1f",
+        "spendingPublicKey": [
+          "0x4df06205b7098922ad92f186b9046464ebcd13b3e9b57b779bc6c54b3f0a773b",
+          "0x19e786e7a84a8696e7db171bcb49af631b061e7ee0d5c06bf41deecde8959083"
+        ],
+        "spendingPrivateKey": "0x838ad5e3ce352c8d610e4fbc6ca2a78f2847d441e81160311a3071b14f708393",
+        "viewingPublicKey": "0xf6e943e5f7b751a47efcc90816edb925e372ce4cb3e749c627dfd43c3750af18",
+        "viewingPrivateKey": "0xcaa2fcc7bcb63b1b4bfdc2334505b8d5735ca871c1eca241a84401713905c2cc",
+        "shieldedAddress": "0zk1qy67qywq8svn5z9v996fuvqkv660zhp0ufutyf7jc4a0dgzgnuz54rv7j6fe3z53llmwjsl977m4rfr7lnyss9hdhyj7xukwfje7wjwxyl0ag0ph2zh3s8leaky"
+      },
+      "derivation": {
+        "path": "rootSecret -> deriveInternalMnemonic (BIP-39 entropyToMnemonic) -> createWalletFromMnemonic(index=0)",
+        "note": "Phase-1 mnemonic-shim path (apps/armada-interface/src/lib/crypto/kdf.ts). encryptionKey does NOT affect identity."
+      }
+    }
+  ],
+  "curve": "bls12381",
+  "generatedBy": "scripts/regen-bls-vectors.mjs from armada-circuits bls/js @ a4dfaf1",
+  "note": "BLS12-381 demo branch: inputs kept from the BN254 capture, curve-dependent outputs recomputed with the reference. The BN254 testnet cross-check and walletId were dropped. Copied verbatim from armada-sdk test/vectors/keyset-vectors.json (feature/bls12-381 @ e07a5129)."
+}

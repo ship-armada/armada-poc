@@ -32,9 +32,9 @@ const PRIVACY_POOL_ADDRESS = "0x3333333333333333333333333333333333333333";
 const HUB_CHAIN_ID = 31337;
 
 // Realistic-shaped calldata — the verifier never decodes it itself, but it gets handed verbatim
-// to the (stubbed) SDK helper.  A `0xd8ae136a` selector + filler bytes is enough for the
+// to the (stubbed) SDK helper.  A `0x653233d0` selector + filler bytes is enough for the
 // privacy-relay caller's gate to be plausible.
-const FAKE_TRANSACT_DATA = "0xd8ae136a" + "00".repeat(32);
+const FAKE_TRANSACT_DATA = "0x653233d0" + "00".repeat(32);
 
 const ADVERTISED_FEE = 50_000n; // 0.05 USDC raw
 
@@ -90,9 +90,9 @@ function recordingStubWallet(returnMap: Record<string, bigint>): {
 function emptyTransaction(): unknown {
   return {
     proof: {
-      a: { x: 0n, y: 0n },
-      b: { x: [0n, 0n], y: [0n, 0n] },
-      c: { x: 0n, y: 0n },
+      a: { x: [0n, 0n], y: [0n, 0n] },
+      b: { x: [0n, 0n, 0n, 0n], y: [0n, 0n, 0n, 0n] },
+      c: { x: [0n, 0n], y: [0n, 0n] },
     },
     merkleRoot: "0x" + "00".repeat(32),
     nullifiers: [],
@@ -287,7 +287,7 @@ describe("verifyBroadcasterFee", () => {
       expect(captured, "wallet helper must have been called").to.not.be.null;
       expect(captured!.to).to.equal(PRIVACY_POOL_ADDRESS);
       // Selector of the synthetic call MUST be vanilla transact, not the wrapper's selector.
-      expect(captured!.data?.slice(0, 10)).to.equal("0xd8ae136a");
+      expect(captured!.data?.slice(0, 10)).to.equal("0x653233d0");
       // And the synthetic calldata must round-trip as a single-element transact[] (the embedded
       // Transaction we lifted out of the wrapper).
       const decoded = new ethers.Interface(TRANSACT_ABI).decodeFunctionData(
@@ -342,7 +342,7 @@ describe("verifyBroadcasterFee", () => {
       const captured = rec.lastRequest();
       expect(captured, "wallet helper must have been called").to.not.be.null;
       expect(captured!.to).to.equal(PRIVACY_POOL_ADDRESS);
-      expect(captured!.data?.slice(0, 10)).to.equal("0xd8ae136a");
+      expect(captured!.data?.slice(0, 10)).to.equal("0x653233d0");
       const decoded = new ethers.Interface(TRANSACT_ABI).decodeFunctionData(
         "transact",
         captured!.data!,

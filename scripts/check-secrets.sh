@@ -19,6 +19,7 @@ ALLOWED_FILES=(
   "relayer/test/modules/railgun-wallet.test.ts"  # Anvil's publicly-known test mnemonic — required to prove deterministic derivation
   "scripts/multicall3-bytecode.ts"  # Canonical Multicall3 public runtime bytecode (not a key) — etched onto local Anvil
   "scripts/capture/vectors/keyset-vectors.json"  # Phase 0 keyset vectors derived from FIXED TEST SEEDS (not real secrets); the live-testnet crosscheck stores only the public 0zk address
+  "scripts/capture/vectors/keyset-vectors-bls12381.json"  # BLS12-381 demo keyset vectors from the same FIXED TEST SEEDS (reference-generated; not real secrets)
   "scripts/capture/spike-claim-as-transfer.ts"  # Phase 0 spike — publicly-known Anvil + BIP-39 test mnemonics only
   "test/fixtures/tx-builder-checksum-vectors.json"  # Safe Transaction Builder's published checksum vectors (32-byte hashes, not keys)
   "contracts/privacy-pool/storage/PrivacyPoolStorage.sol"  # ZERO_VALUE: public Merkle zero-leaf consensus constant

@@ -24,10 +24,10 @@
 // ============ Selectors ============
 
 /** PrivacyPool.transact(Transaction[]) — vanilla. */
-export const TRANSACT_SELECTOR = "0xd8ae136a";
+export const TRANSACT_SELECTOR = "0x653233d0"; // BLS12-381 demo branch (#674): EIP-2537 SnarkProof layout
 
 /** ArmadaYieldAdapter.lendAndShield(Transaction, bytes32, ShieldCiphertext) — yield deposit. */
-export const LEND_AND_SHIELD_SELECTOR = "0xf2987ad1";
+export const LEND_AND_SHIELD_SELECTOR = "0xfc763c36";
 
 /**
  * ArmadaYieldAdapter.redeemAndShield(Transaction, bytes32, ShieldCiphertext, bytes32, ShieldCiphertext,
@@ -37,7 +37,7 @@ export const LEND_AND_SHIELD_SELECTOR = "0xf2987ad1";
  * (npk + amount), NOT the broadcaster-output path — hence it is absent from WRAPPER_SELECTORS /
  * WRAPPER_ABIS below and carries its own `REDEEM_AND_SHIELD_ABI`.
  */
-export const REDEEM_AND_SHIELD_SELECTOR = "0x7e220759";
+export const REDEEM_AND_SHIELD_SELECTOR = "0x6620737f";
 
 /**
  * PrivacyPool.atomicCrossChainUnshield(Transaction, uint32, address, uint256, bytes32) — A5
@@ -47,7 +47,7 @@ export const REDEEM_AND_SHIELD_SELECTOR = "0x7e220759";
  * here too. The CCTP destinationCaller is pinned on-chain (issue #64); the trailing bytes32 is an
  * opaque uniqueNonce for off-chain delivery matching (issue #287).
  */
-export const ATOMIC_CROSS_CHAIN_UNSHIELD_SELECTOR = "0x2bcba06a";
+export const ATOMIC_CROSS_CHAIN_UNSHIELD_SELECTOR = "0xfd0fcb1e";
 
 /**
  * The wrappers that carry a broadcaster-fee OUTPUT inside their embedded Transaction and so need
@@ -70,9 +70,10 @@ export const WRAPPER_SELECTORS: ReadonlySet<string> = new Set([
 const TRANSACTION_STRUCT =
   "tuple(" +
   "tuple(" +
-  "tuple(uint256 x, uint256 y) a," +
-  "tuple(uint256[2] x, uint256[2] y) b," +
-  "tuple(uint256 x, uint256 y) c" +
+  // BLS12-381 demo branch (#674): EIP-2537 layout — G1 coordinates as [hi, lo] words, G2 as [c0.hi, c0.lo, c1.hi, c1.lo].
+  "tuple(uint256[2] x, uint256[2] y) a," +
+  "tuple(uint256[4] x, uint256[4] y) b," +
+  "tuple(uint256[2] x, uint256[2] y) c" +
   ") proof," +
   "bytes32 merkleRoot," +
   "bytes32[] nullifiers," +

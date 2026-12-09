@@ -10,18 +10,15 @@ import { G1Point, VerifyingKey, SnarkProof, SNARK_SCALAR_FIELD } from "./PoolTyp
 ///         in dynamically (one key per circuit shape), so a single implementation serves
 ///         every registered (nullifiers, commitments) configuration.
 /// @dev The precompiles check that every G1/G2 input of G1MSM and PAIRING_CHECK is on the
-///      curve and in the prime-order subgroup, and reject non-canonical encodings. A failing
-///      precompile call consumes all gas forwarded to it, so each call forwards only its
-///      EIP-2537 price (an upper bound for G1MSM, whose per-point discount is <= 1).
+///      curve and in the prime-order subgroup, and reject non-canonical encodings.
+///      Each call forwards the remaining gas (as the BN254 verifier did) rather than a hard-coded
+///      EIP-2537 price: the pool is immutable, so a future precompile repricing must not be able to
+///      make verification fail. The trade-off is that a malformed proof burns the gas forwarded to
+///      the failing precompile; that cost falls only on whoever submits the bad proof.
 library Snark {
     address private constant G1ADD = address(0x0b);
     address private constant G1MSM = address(0x0c);
     address private constant PAIRING_CHECK = address(0x0f);
-
-    uint256 private constant G1ADD_GAS = 375;
-    uint256 private constant G1MSM_GAS_PER_POINT = 12000;
-    uint256 private constant PAIRING_GAS_BASE = 37700;
-    uint256 private constant PAIRING_GAS_PER_PAIR = 32600;
 
     /// @notice Verify a Groth16 proof against a verifying key and public inputs.
     /// @dev Computes vkX = ic[0] + sum(inputs[i] * ic[i+1]) with one G1MSM and one G1ADD, then
@@ -46,10 +43,9 @@ library Snark {
             require(inputs[i] < SNARK_SCALAR_FIELD, "Snark: Input > SNARK_SCALAR_FIELD");
             _writeWords(msmInput, i * 160, abi.encode(verifyingKey.ic[i + 1], inputs[i]));
         }
-        bytes memory weighted = _call(G1MSM, n * G1MSM_GAS_PER_POINT, msmInput, 128, "Snark: G1MSM failed");
+        bytes memory weighted = _call(G1MSM, msmInput, 128, "Snark: G1MSM failed");
         bytes memory vkX = _call(
             G1ADD,
-            G1ADD_GAS,
             abi.encodePacked(abi.encode(verifyingKey.ic[0]), weighted),
             128,
             "Snark: G1ADD failed"
@@ -62,26 +58,20 @@ library Snark {
             abi.encode(verifyingKey.gamma2Neg),
             abi.encode(proof.c, verifyingKey.delta2Neg)
         );
-        bytes memory out = _call(
-            PAIRING_CHECK,
-            PAIRING_GAS_BASE + 4 * PAIRING_GAS_PER_PAIR,
-            pairingInput,
-            32,
-            "Snark: pairing precompile failed"
-        );
+        bytes memory out = _call(PAIRING_CHECK, pairingInput, 32, "Snark: pairing precompile failed");
         return abi.decode(out, (uint256)) == 1;
     }
 
-    /// @dev staticcall a precompile with a fixed gas budget and require the expected output length.
+    /// @dev staticcall a precompile, forwarding the remaining gas (all but 1/64, per EIP-150), and
+    ///      require success and the expected output length.
     function _call(
         address precompile,
-        uint256 gasBudget,
         bytes memory input,
         uint256 outLength,
         string memory err
     ) private view returns (bytes memory out) {
         bool ok;
-        (ok, out) = precompile.staticcall{ gas: gasBudget }(input);
+        (ok, out) = precompile.staticcall(input);
         require(ok && out.length == outLength, err);
     }
 

@@ -140,18 +140,23 @@ contract SnarkVerifierTest is Test {
         harness.verify(vk, forged, inputs);
     }
 
-    /// @dev WHY: a failed precompile call burns all gas forwarded to it, so the verifier forwards
-    ///      only each precompile's price. A malformed proof must fail cheaply instead of consuming
-    ///      the caller's whole gas limit.
-    function test_malformedProofFailsCheaply() public {
+    /// @dev WHY: the verifier forwards the remaining gas to each precompile instead of a hard-coded
+    ///      EIP-2537 price, so a future precompile repricing cannot brick the immutable pool. The
+    ///      safety property that must hold at any gas level: a malformed proof reverts and never
+    ///      verifies, and a valid proof verifies with ample gas and with a tight budget alike.
+    function test_verificationIndependentOfGasBudget() public {
         (VerifyingKey memory vk, SnarkProof memory proof, uint256[] memory inputs) = _load();
+        assertTrue(harness.verify{ gas: 30_000_000 }(vk, proof, inputs), "valid proof rejected with ample gas");
+        assertTrue(harness.verify{ gas: 1_000_000 }(vk, proof, inputs), "valid proof rejected with a 1M budget");
+
         SnarkProof memory forged = proof;
         forged.a.y[1] = forged.a.y[1] ^ 1;
-        uint256 before = gasleft();
-        try harness.verify{ gas: 5_000_000 }(vk, forged, inputs) returns (bool) {
-            fail();
-        } catch {}
-        assertLt(before - gasleft(), 1_000_000, "malformed proof consumed too much gas");
+        for (uint256 budget = 1_000_000; budget <= 30_000_000; budget *= 5) {
+            try harness.verify{ gas: budget }(vk, forged, inputs) returns (bool ok) {
+                assertFalse(ok, "malformed proof verified");
+                fail();
+            } catch {}
+        }
     }
 
     /// @dev WHY: G1MSM does not reduce scalars, so an input equal to a valid one plus r would give

@@ -449,6 +449,11 @@ Can start once M1 has frozen the vectors; the end-to-end prove step needs M2.
   - wallet syncs that re-poll until the expected state appears and retry `ROOT_MISMATCH` and "beyond current head" log errors.
 
 ### M7: Benchmarks (4–6 AD; the harness can start during M3)
+**Scope decided 2026-12-09:**
+- In: desktop native and desktop browser proving; the like-for-like BN254 baseline (as-shipped and `--O2`); on-chain gas attribution, including the Sepolia vs Anvil gap (register B4) and verifying-key storage cost (P3); wallet sync speed (S1).
+- Out: phone, second-machine re-run.
+- Results go in this plan plus a summary comment on #674 (not the `pq-armada` `BENCHMARKS.md`).
+
 Use the PQ `BENCHMARKS.md` method so the numbers line up with both the BN254 and the PQ results:
 - **Shapes:** 1×2, 2×2, 2×3, 8×4. Median of 5 runs, with min and max. Hardware and versions recorded. A second machine within ±20%.
 - **Proving:**
@@ -466,6 +471,65 @@ Use the PQ `BENCHMARKS.md` method so the numbers line up with both the BN254 and
 - Run the **same harness on `main` (BN254)**. This also fills the empty baseline cells in `BENCHMARKS.md` §5.
 
 **Exit:** a results table committed with commit SHAs, plus a one-page read-out: is BLS a usable D1 fallback?
+
+**M7 results (2026-12-09): done.** Apple M3 (8 cores, 8 GB), Node 22.14.0, snarkjs 0.7.6, Foundry `prague`. Harnesses and raw outputs: armada-circuits `3d885b0` (`bls/bench/`, `bls/bench/results/`). Builds: BLS12-381 = circuits `v0.1.0-bls-dev`, POC `8f01b917`; BN254 = circuits `v0.1.0-dev`, POC `origin/main`. Median of 5 runs after one warm-up, each config and shape in a fresh process.
+
+- **Constraints** (BLS has ≈½ the constraints as shipped only because circomlib's Poseidon keeps extra linear constraints under `--O1`; under `--O2` the one real gap is Jubjub EdDSA, about +2.2k):
+
+  | Shape | BN254 as shipped (`--O1`) | BN254 `--O2` | BLS as shipped (`--O1`) | BLS `--O2` |
+  |---|---|---|---|---|
+  | 1×2 | 21,076 | 10,284 | 13,141 | 12,505 |
+  | 2×2 | 31,306 | 15,051 | 18,001 | 17,272 |
+  | 2×3 | 32,146 | 15,459 | 18,413 | 17,680 |
+  | 8×4 | 94,099 | 44,421 | 47,952 | 46,642 |
+
+- **Proving, desktop native** (snarkjs `fullProve`, witness generation included; median ms, min–max; peak RSS; download = zkey + wasm):
+
+  | Shape | BN254 as shipped | BN254 `--O2` | BLS as shipped | BLS ÷ BN254 (shipped / `--O2`) |
+  |---|---|---|---|---|
+  | 1×2 | 974 (963–1,039), 587 MB, 13.5 MB | 667 (650–684), 526 MB, 9.7 MB | 1,567 (1,518–1,598), 569 MB, 16.7 MB | 1.6× / 2.3× |
+  | 2×2 | 1,183 (1,158–1,283), 676 MB, 18.2 MB | 885 (851–996), 542 MB, 13.1 MB | 2,294 (2,277–2,477), 626 MB, 26.2 MB | 1.9× / 2.6× |
+  | 2×3 | 1,212 (1,194–1,231), 674 MB, 18.6 MB | 889 (855–957), 564 MB, 13.5 MB | 2,335 (2,297–2,432), 647 MB, 26.7 MB | 1.9× / 2.6× |
+  | 8×4 | 3,836 (3,609–3,882), 945 MB, 48.4 MB | 2,512 (2,460–2,562), 756 MB, 32.1 MB | 6,030 (5,900–6,074), 732 MB, 77.6 MB | 1.6× / 2.4× |
+
+  BLS `--O2` is within noise of BLS as shipped (1×2 1,509 ms, 8×4 5,968 ms), so the as-shipped BLS artifacts are already the optimized ones. BLS zkeys are 2.4–2.8× the `--O2` BN254 zkeys (48-byte vs 32-byte field elements, and G2 points twice that). Peak memory is about the same.
+- **Proving, desktop browser** (headless Chrome 158, snarkjs browser build, 8 threads; 3 runs, 1×2 and 8×4 only): within ≈10% of native for every config (BN254 shipped 1,056 / 4,194 ms; BN254 `--O2` 717 / 2,528; BLS 1,555 / 5,987). The browser adds no extra BLS penalty.
+- **Native prover gap:** rapidsnark (the fast native prover BN254 apps use on mobile) is, as far as we know, BN254-only. BLS has no equivalent, so a mobile BLS wallet would need snarkjs-in-WebView or a new native prover. Phone measurements were out of scope.
+- **`PrivacyPool.verify` gas** (Foundry, verifying key read from cold storage, real keys, the repo's real 1×2 proof points). The split is analytic: EIP-197 / EIP-2537 prices, 2,100 per cold VK slot, the rest is decode, memory copies and hashing:
+
+  | Shape (inputs k) | BN254 total | BLS total | BLS ÷ BN254 | Pairing (BN / BLS) | MSM (BN / BLS) | VK SLOADs (BN / BLS) | Rest (BN / BLS) |
+  |---|---|---|---|---|---|---|---|
+  | 1×2 (5) | 319,350 | 415,801 | 1.30 | 181,000 / 168,100 | 30,750 / 46,215 | 58,800 / 113,400 | 48,800 / 88,086 |
+  | 2×2 (6) | 332,673 | 437,470 | 1.32 | 181,000 / 168,100 | 36,900 / 54,375 | 63,000 / 121,800 | 51,773 / 93,195 |
+  | 2×3 (7) | 346,185 | 459,160 | 1.33 | 181,000 / 168,100 | 43,050 / 62,367 | 67,200 / 130,200 | 54,935 / 98,493 |
+  | 8×4 (14) | 439,668 | 607,383 | 1.38 | 181,000 / 168,100 | 86,100 / 115,791 | 96,600 / 189,000 | 75,968 / 134,492 |
+
+  - Each extra public input costs ≈13.4k on BN254 and ≈21.3k on BLS (four storage slots per G1 point instead of two, plus G1MSM's higher per-point price).
+  - The pairing is the one place BLS is cheaper (−12.9k).
+  - **VK storage (register P3) explains 57% of the 1×2 gap** (+54.6k of +96.5k); doubled-size memory copies and decoding add most of the rest. A key compiled into bytecode (stretch S3) would remove 113k (1×2) to 189k (8×4) from BLS, and 59k to 97k from BN254.
+- **On-chain Poseidon gas is identical on both curves:** T3 30,390 and T4 46,804 per call (warm; +2,515 for the first, cold call). The bytecode differs only in its constants: same rounds, same opcodes, same length, and `mulmod`/`addmod` cost the same for any modulus. Merkle insertion and shield commitment hashing therefore cost the same, so **shield gas is curve-independent** (shields carry no proof).
+- **Transaction totals and USD.** BLS is measured (M5 per-shape sweep, Anvil). BN254 is *derived* from it by subtracting the measured verify difference and the extra calldata (the 512-byte proof costs ≈2.5k more calldata gas than 256 bytes). Everything else in a transact is the same code with the same gas. USD uses the M0 reading (2026-12-08, Chainlink ETH/USD $1,432.72):
+
+  | Shape | BN254 (derived) | BLS (measured) | BLS extra | 1 gwei (BN / BLS) | 5 gwei | 20 gwei |
+  |---|---|---|---|---|---|---|
+  | 1×2 | 1,044,437 | 1,143,436 | +9.5% | $1.50 / $1.64 | $7.48 / $8.19 | $29.93 / $32.76 |
+  | 2×2 | 1,109,836 | 1,217,181 | +9.7% | $1.59 / $1.74 | $7.95 / $8.72 | $31.80 / $34.88 |
+  | 2×3 | 1,136,623 | 1,252,146 | +10.2% | $1.63 / $1.79 | $8.14 / $8.97 | $32.57 / $35.88 |
+  | 8×4 | 1,403,088 | 1,573,351 | +12.1% | $2.01 / $2.25 | $10.05 / $11.27 | $40.20 / $45.08 |
+
+  With verifying keys in bytecode on both curves (S3), the 1×2 gap shrinks to ≈+4.5%. Calldata per 1×2 transfer: 2,148 B (BLS) vs ≈1,892 B (BN254); proof 512 B vs 256 B.
+- **Sepolia vs Anvil gap (register B4): not BLS-related.** Measured on both chains: `verify()` costs the same (405,516 Sepolia vs 409,391 Anvil), and Poseidon is slightly cheaper on Sepolia. The gap is storage writes. Sepolia's current upgrade (activated at timestamp 1791294816) prices a write to a fresh storage slot about 83k higher: a minimal fresh-slot `SSTORE` transaction estimates at 126,610 gas on Sepolia vs 43,609 on Anvil. A transact writes fresh slots for nullifiers, the new root and Merkle nodes, which accounts for the +0.36–0.40M (1×2) to +1.0M (8×4) differences. It affects BN254 equally. **Quote mainnet costs from Anvil/Foundry numbers, and re-check them once mainnet adopts the same pricing.**
+- **Wallet-sync hashing (register S1)** (Node, hashes per second, t=3 / t=4):
+  - BLS TypeScript Poseidon: 6.1k / 3.9k.
+  - BN254 circomlibjs (JS): 7.8k / 6.1k.
+  - BN254 poseidon-hash-wasm (the stock engine's default): 15.7k / 12.1k.
+
+  The Merkle rebuild costs about one t=3 hash per leaf when leaves arrive in batches. A first sync of 100k leaves therefore spends ≈16 s hashing on BLS-TS vs ≈6 s on BN254-wasm, plus one t=4 hash per shield commitment. This measures hashing only, not end-to-end sync. Note decryption (curve25519 viewing keys) is unchanged between the branches. A wasm Poseidon (S1) should close the gap.
+- **Read-out: is BLS12-381 a usable D1 fallback?** On performance, yes:
+  - Proving is 1.6–1.9× slower than today's shipped BN254 artifacts (2.3–2.6× slower than BN254 recompiled with `--O2`), about 1.5 s for a 1×2 on a laptop, in Node or the browser.
+  - Downloads are ≈1.2–1.6× today's (1.7–2.4× an `--O2` BN254 build).
+  - A transfer costs ≈10–12% more gas, mostly VK storage that S3 can remove.
+  - The blockers are not performance: the curve is not post-quantum (B2), mobile has no fast native prover, and MPC custody and hardware wallets don't support Jubjub (B3). These are the inputs #662 needs.
 
 ### Stretch
 - **S1:** OP Sepolia client (new field constant, redeploy, link) and a cross-chain shield/unshield.
@@ -533,7 +597,7 @@ For comparison, PLAN §1's "2–3 months plus audit" is the *production* port: a
 | M4 | SDK test log; SDK proof verifies under snarkjs and on Anvil |
 | M5 | Local `e2e-bls.ts` log covering all 19 shapes; check that the pool bytecode is not the bypass contract |
 | M6 | Sepolia tx hashes and Etherscan-verified contracts |
-| M7 | Benchmark table with commit SHAs and hardware; second-machine re-run |
+| M7 | Benchmark table with commit SHAs and hardware (second-machine re-run dropped 2026-12-09) |
 
 ---
 

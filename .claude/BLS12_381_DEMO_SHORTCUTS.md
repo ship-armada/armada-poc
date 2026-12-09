@@ -36,7 +36,7 @@ Every shortcut, stub, placeholder, simplifying assumption or non-production-grad
 |---|---|---|---|---|
 | P1 | poc | The consensus-critical types (`PoolTypes`, `SnarkTypes`, `ZERO_VALUE`) were changed in place on the demo branch. | Decide between a parallel contract set and replacing the BN254 pool; full review under the "do not modify without discussion" rule. | open |
 | P2 | poc | The verifier forwarded each EIP-2537 precompile exactly its current gas price. A future repricing would brick every `transact` in the immutable pool. | Forward remaining gas (as the BN254 verifier did). | **fixed** poc `7cc82f38`: each call forwards the remaining gas. Trade-off: a malformed proof burns the gas forwarded to the failing precompile, which only costs its submitter. `test_verificationIndependentOfGasBudget` replaces the cheap-failure test. Local e2e re-run passes. |
-| P3 | poc | `PrivacyPool.verify` with the key from storage costs 406k gas against 313k for BN254 (1×2): each BLS point takes twice the storage slots. | Verifying keys in bytecode (stretch S3) or SSTORE2-style storage. | open |
+| P3 | poc | `PrivacyPool.verify` with the key from storage costs 416k gas against 319k for BN254 (1×2; 607k vs 440k for 8×4, M7 harness): each BLS point takes twice the storage slots. VK SLOADs are 113k–189k of the BLS total and 57% of the 1×2 gap; they put ≈+10–12% on a transfer instead of ≈+4.5%. | Verifying keys in bytecode (stretch S3) or SSTORE2-style storage. | open |
 | P4 | poc | The contract golden-vector corpus (`test-foundry/fixtures/contract-vectors*`) and `replay-check` are still BN254. | Regenerate the corpus with BLS12-381 data. | open |
 | P5 | poc | Docs are partly updated: `specs/PRIVACY_POOL_CONTRACT.md` has a banner and edited rows, but `specs/TX_SIGNING.md`, `specs/CONTRACT_REWRITE_DEVIATIONS.md`, `specs/ARMADA_SDK.md` and `CLAUDE.md` still describe BN254. | Full docs pass. | open |
 | P6 | poc | Halmos: the full run (including invariant suites) has never finished. 6 targeted checks time out at 60 s (same on `main` with `london`). | Tune or split the Halmos suites so the full run completes. | open |
@@ -47,7 +47,7 @@ Every shortcut, stub, placeholder, simplifying assumption or non-production-grad
 
 | ID | Where | Shortcut | What production needs | Status |
 |---|---|---|---|---|
-| S1 | sdk | Poseidon is pure TypeScript (`vendor/.../utils/bls/poseidon.ts`): 174 µs per hash (t=3), against 66 µs for the old BN254 wasm. A first sync at mainnet scale (hundreds of thousands of leaves) would take minutes. | A Rust/wasm Poseidon with our parameters behind the single wrapper `utils/poseidon.ts`, with a differential against the TS version (≈2–3 days). Plan stretch S4. | open |
+| S1 | sdk | Poseidon is pure TypeScript (`vendor/.../utils/bls/poseidon.ts`): 6.1k hashes/s (t=3), against 15.7k for the old BN254 wasm and 7.8k for circomlibjs (M7). Hashing for a first sync of 100k leaves takes ≈16 s against ≈6 s; hundreds of thousands of leaves would take minutes. | A Rust/wasm Poseidon with our parameters behind the single wrapper `utils/poseidon.ts`, with a differential against the TS version (≈2–3 days). Plan stretch S4. | open |
 | S2 | sdk | The `utils/poseidon.ts` wrapper silently reduces inputs mod r (parity with the BN254 wasm). That can mask callers passing non-canonical values. | Reduce explicitly only where the spec requires it (nullifying-key preimage); reject everything else. | open |
 | S3 | sdk | Misleading names: the vendored `Babyjubjub` class (now Jubjub), `assertValidBabyJubjubPublicKey`, plus comments and errors. | Curve-neutral or accurate names. | **fixed** sdk `841094e5`: `SpendingCurve` (vendor `key-derivation/spending-curve.ts`), `assertValidSpendingPublicKey`. No aliases kept, since only the SDK used them. POC re-pinned (`f1c1070f`). |
 | S4 | sdk | The branch is cut from the POC's pinned commit `555621f4` and is 41 commits behind armada-sdk `main`. | Rebase onto current `main`. | open |
@@ -74,10 +74,10 @@ Every shortcut, stub, placeholder, simplifying assumption or non-production-grad
 
 | ID | Where | Shortcut | What production needs | Status |
 |---|---|---|---|---|
-| B1 | all | No like-for-like BN254 baseline yet. BLS circuits have ≈½ the constraints because of the Poseidon template under `--O1`, not the curve. | M7: compile BN254 with `--O2` or with the same Poseidon template; measure both the same way. | open |
+| B1 | all | No like-for-like BN254 baseline yet. BLS circuits have ≈½ the constraints because of the Poseidon template under `--O1`, not the curve. | M7: compile BN254 with `--O2` or with the same Poseidon template; measure both the same way. | fixed (M7, circuits `3d885b0`: both curves benchmarked as shipped and under `--O2`) |
 | B2 | strategy | BLS12-381 is not post-quantum (stored ciphertexts are harvest-now-decrypt-later exposed), and the BN254 advisory's technique may also affect it (#662, D1). | A strategic decision (#662). Not fixable in code. | open |
 | B3 | strategy | SALT MPC custody (threshold EdDSA) and hardware wallets do not support Jubjub EdDSA-Poseidon. | A FROST variant over Jubjub with a Poseidon challenge; check hardware-wallet support (stretch S5). | open |
-| B4 | all | Gas on Sepolia is consistently higher than on Anvil for the same operations (8×4 transact 2.59M vs 1.63M; 1×2 1.54M vs 1.18M; yield redeem 2.55M vs 1.60M). Cause not yet identified (candidates: hardfork gas schedule, cold vs warm state, environment differences). | M7: measure on a Sepolia fork vs Anvil and attribute the difference before quoting gas figures. | open |
+| B4 | all | Gas on Sepolia is consistently higher than on Anvil for the same operations (8×4 transact 2.59M vs 1.63M; 1×2 1.54M vs 1.18M; yield redeem 2.55M vs 1.60M). **Cause (M7):** Sepolia's current upgrade prices a write to a fresh storage slot ≈83k higher (fresh-slot `SSTORE` tx 126,610 vs 43,609 gas). `verify` and Poseidon cost the same on both chains. Not BLS-related; BN254 is affected equally. | Quote mainnet costs from Anvil/Foundry numbers; re-check them once mainnet adopts the same pricing. | accepted (explained; not a code shortcut) |
 
 ## Change log
 
@@ -88,3 +88,4 @@ Every shortcut, stub, placeholder, simplifying assumption or non-production-grad
 | 2026-12-09 | Relayer ported to an @armada/sdk identity; cross-chain shield + unshield verified locally (S1, poc `8dc7f49a`). I1 / I2 / I4 narrowed; I6 extended. |
 | 2026-12-09 | Yield lend/redeem exercised with real proofs (S6, poc `cc164980`); I4 narrowed. |
 | 2026-12-09 | P2 fixed (poc `7cc82f38`). S3 fixed (sdk `841094e5`; POC pin `f1c1070f`). Local e2e re-run on both: all 19 shapes pass, gas unchanged (1×2 transfer 1.18M, 8×4 1.57M). |
+| 2026-12-09 | M7 benchmarks (circuits `3d885b0`): B1 fixed (like-for-like baseline); B4 explained (Sepolia storage-write pricing) and accepted; P3 and S1 quantified. |

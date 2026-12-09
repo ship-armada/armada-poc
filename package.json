@@ -106,7 +106,7 @@
     "verify:etherscan:mainnet": "hardhat run scripts/verify_etherscan.ts --network mainnetHub"
   },
   "dependencies": {
-    "@armada/sdk": "github:ship-armada/armada-sdk#e07a5129d7d668e474a368220da3d80d0989d92c",
+    "@armada/sdk": "github:ship-armada/armada-sdk#841094e5f486cdfe5ddc86dad1bcbca0347f9954",
     "@modelcontextprotocol/sdk": "^1.27.1",
     "@nomicfoundation/hardhat-chai-matchers": "^2.1.0",
     "@nomicfoundation/hardhat-ethers": "^3.1.3",

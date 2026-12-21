@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
-// ABOUTME: Transact logic module for the privacy pool (private transfers, local
-// ABOUTME: unshields, atomic cross-chain unshields). Executes exclusively via
-// ABOUTME: delegatecall from the PrivacyPool router, so all state lives in the
-// ABOUTME: router's storage (see PrivacyPoolStorage).
+// ABOUTME: Transact logic module for the privacy pool (private transfers and unshields).
+// ABOUTME: Executes exclusively via delegatecall from the PrivacyPool router, so all state
+// ABOUTME: lives in the router's storage (see PrivacyPoolStorage).
 pragma solidity ^0.8.17;
 
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -12,28 +11,23 @@ import "../storage/PrivacyPoolStorage.sol";
 import "../interfaces/ITransactModule.sol";
 import "../interfaces/IMerkleModule.sol";
 import "../interfaces/IVerifierModule.sol";
-import "../types/CCTPTypes.sol";
-import "../../cctp/ICCTPV2.sol";
-import "../CCTPBindingLib.sol";
 import "../types/PoseidonLibs.sol";
 import "../../governance/IShieldPauseController.sol";
 
 /// @title TransactModule
 /// @notice Entry-point logic for spending pool notes (behavior spec section 8).
-/// @dev Three flows are covered:
+/// @dev Two flows are covered:
 ///        1. Private transfer — `transact` with no unshield output; new notes only.
-///        2. Local unshield — `transact` with a NORMAL or REDIRECT unshield; the payout
+///        2. Unshield — `transact` with a NORMAL or REDIRECT unshield; the payout
 ///           is a plain ERC20 transfer to the address encoded in the note (deviation D-4:
 ///           no recipient callback hook).
-///        3. Atomic cross-chain unshield — `atomicCrossChainUnshield`; the payout is
-///           burned via CCTP and minted to the final recipient on the client chain.
-///      All flows validate the proof through the router's own `verify` (spec section 9.3),
+///      Both flows validate the proof through the router's own `verify` (spec section 9.3),
 ///      mark nullifiers before any value moves, and record `lastEventBlock` for wallet
 ///      sync. Unshields are always free (deviation D-2).
 contract TransactModule is PrivacyPoolStorage, ITransactModule {
     using SafeERC20 for IERC20;
 
-    /// @notice Executes a batch of private transactions (transfers and/or local unshields).
+    /// @notice Executes a batch of private transactions (transfers and/or unshields).
     /// @dev Ordering is pinned by spec section 8.1: validate and nullify every transaction
     ///      FIRST, pay out unshields only after all nullifiers are marked, then insert the
     ///      accumulated commitments as one tree batch. The `Transact` event carries the
@@ -92,185 +86,6 @@ contract TransactModule is PrivacyPoolStorage, ITransactModule {
             // Append the leaves to the tree via the router's self-call gate
             IMerkleModule(address(this)).insertLeaves(commitmentHashes);
         }
-
-        // Record the liveness marker for wallet sync
-        lastEventBlock = block.number;
-    }
-
-    /// @notice Atomically unshields value to another chain in a single user call.
-    /// @dev Validates and nullifies on this chain, then burns USDC through CCTP with a
-    ///      hook payload naming the final recipient; the client-side pool forwards the
-    ///      minted USDC to that recipient. No withdraw-only restriction applies here —
-    ///      unshields are allowed in every mode except the emergency pause. Any non-unshield
-    ///      commitments in the transaction stay on this chain and are inserted into the tree.
-    /// @param _transaction Transaction carrying the unshield proof.
-    /// @param destinationDomain CCTP domain of the destination chain.
-    /// @param finalRecipient Address that ultimately receives the USDC on the destination chain.
-    /// @param maxFee Maximum CCTP relayer fee, in the burned token's units.
-    /// @param uniqueNonce Opaque per-tx marker echoed into the CCTP hookData so off-chain wallets
-    ///        can match the destination delivery to this specific unshield (issue #287). Not fund-relevant.
-    /// @dev The CCTP destinationCaller is pinned to `remoteHookRouters[destinationDomain]` (not
-    ///      caller-supplied), so the burn can only be delivered through the destination chain's
-    ///      hook router (issue #64).
-    /// @return nonce Always 0 — the CCTP V2 burn call returns no nonce.
-    function atomicCrossChainUnshield(
-        Transaction calldata _transaction,
-        uint32 destinationDomain,
-        address finalRecipient,
-        uint256 maxFee,
-        bytes32 uniqueNonce
-    ) external override onlyDelegatecall returns (uint64 nonce) {
-        // Emergency pause blocks ALL operations including unshields.
-        _requireNotEmergencyPaused();
-
-        // Validate inputs
-        _validateAtomicUnshieldInputs(_transaction, destinationDomain, finalRecipient, maxFee);
-
-        // Validate and process the transaction (nullify, accumulate commitments)
-        _processAtomicUnshieldTransaction(_transaction);
-
-        // Execute the CCTP burn and return nonce
-        nonce = _executeCCTPBurn(_transaction, destinationDomain, finalRecipient, maxFee, uniqueNonce);
-    }
-
-    /// @notice Validates the routing inputs of an atomic cross-chain unshield.
-    /// @dev Check order is pinned by spec section 8.2: not the local domain, non-zero
-    ///      recipient, unshield output present, unshield note is USDC, destination
-    ///      registered, destination bound, unshield pays the pool, then the full
-    ///      transaction validation.
-    function _validateAtomicUnshieldInputs(
-        Transaction calldata _transaction,
-        uint32 destinationDomain,
-        address finalRecipient,
-        uint256 maxFee
-    ) internal view {
-        require(destinationDomain != localDomain, "TransactModule: Use local unshield");
-        require(finalRecipient != address(0), "TransactModule: Invalid recipient");
-        require(
-            _transaction.boundParams.unshield != UnshieldType.NONE,
-            "TransactModule: Must include unshield"
-        );
-        // CCTP only bridges USDC, and the burn below always spends the pool's `usdc` for the
-        // note's value, so the note being unshielded must itself be a USDC note (spec OQ-9).
-        // The pool stays multi-asset: other tokens still shield, transfer and unshield locally.
-        require(
-            _transaction.unshieldPreimage.token.tokenType == TokenType.ERC20 &&
-                _transaction.unshieldPreimage.token.tokenAddress == usdc,
-            "TransactModule: Cross-chain unshield is USDC-only"
-        );
-        require(remotePools[destinationDomain] != bytes32(0), "TransactModule: Unknown destination");
-        require(
-            remoteHookRouters[destinationDomain] != bytes32(0),
-            "TransactModule: Hook router not configured"
-        );
-
-        // Bind the CCTP destination tuple (recipient + domain + fee) to the proof. These are
-        // plaintext arguments the SNARK does not otherwise cover; without binding, a relayer or
-        // front-runner could resubmit the victim's identical proof with finalRecipient = attacker
-        // and steal every cross-chain exit (issue #364, generalized to the full tuple in #378).
-        // `boundParams.adaptParams` IS committed by the circuit,
-        // so the prover sets it to CCTPBindingLib.encode(...) and we reject any mismatch here. This
-        // also blocks hijacking a local unshield (adaptParams == 0) through this path. No circuit
-        // change; destinationCaller is pinned on-chain separately.
-        require(
-            _transaction.boundParams.adaptContract == address(0),
-            "TransactModule: unexpected adaptContract"
-        );
-        require(
-            CCTPBindingLib.verify(
-                _transaction.boundParams.adaptParams,
-                finalRecipient,
-                destinationDomain,
-                maxFee
-            ),
-            "TransactModule: destination not bound to proof"
-        );
-
-        // A cross-chain unshield always pays out to the pool, which then burns via CCTP. Pinning the
-        // npk keeps cross-chain and local-unshield proofs disjoint, which the unshield-to-pool guard in
-        // _transferTokenOut (issue #364) relies on: otherwise this proof could also be paid out locally.
-        require(
-            _transaction.unshieldPreimage.npk == bytes32(uint256(uint160(address(this)))),
-            "TransactModule: Cross-chain unshield must pay the pool"
-        );
-
-        // Validate the transaction proof
-        (bool valid, string memory reason) = _validateTransaction(_transaction);
-        require(valid, string(abi.encodePacked("TransactModule: ", reason)));
-    }
-
-    /// @notice Nullifies the transaction's inputs and inserts any non-unshield commitments.
-    /// @dev With no new commitments the nullifiers are still marked and `Nullified` is
-    ///      still emitted, but there is no `Transact` event and no tree insertion.
-    function _processAtomicUnshieldTransaction(Transaction calldata _transaction) internal {
-        uint256 commitmentsCount = _transaction.boundParams.commitmentCiphertext.length;
-
-        // Nullify and accumulate
-        if (commitmentsCount > 0) {
-            bytes32[] memory commitmentHashes = new bytes32[](commitmentsCount);
-            CommitmentCiphertext[] memory ciphertext = new CommitmentCiphertext[](commitmentsCount);
-
-            _accumulateAndNullify(_transaction, commitmentHashes, 0, ciphertext);
-
-            // Insert non-unshield commitments into merkle tree
-            (uint256 insertionTreeNumber, uint256 insertionStartIndex) = IMerkleModule(address(this))
-                .getInsertionTreeNumberAndStartingIndex(commitmentsCount);
-
-            emit Transact(insertionTreeNumber, insertionStartIndex, commitmentHashes, ciphertext);
-            IMerkleModule(address(this)).insertLeaves(commitmentHashes);
-        } else {
-            // Still need to nullify even if no new commitments
-            bytes32[] memory empty = new bytes32[](0);
-            CommitmentCiphertext[] memory emptyCiphertext = new CommitmentCiphertext[](0);
-            _accumulateAndNullify(_transaction, empty, 0, emptyCiphertext);
-        }
-    }
-
-    /// @notice Burns the unshielded amount via CCTP and emits the payout events.
-    /// @dev Approves the token messenger for exactly this burn (per-call approval, reset to zero
-    ///      first because OZ 4.9 safeApprove reverts on a non-zero→non-zero change), pins the
-    ///      destinationCaller to the destination chain's hook router (validated non-zero above),
-    ///      picks the configured finality threshold (standard when unset), and always reports
-    ///      `nonce = 0` because the CCTP V2 burn call returns no nonce.
-    function _executeCCTPBurn(
-        Transaction calldata _transaction,
-        uint32 destinationDomain,
-        address finalRecipient,
-        uint256 maxFee,
-        bytes32 uniqueNonce
-    ) internal returns (uint64 nonce) {
-        // Unshields are free: the full preimage value is bridged. `fee` is emitted as 0 so the
-        // `Unshield` event keeps its 4-field shape for downstream log parsers.
-        uint120 base = _transaction.unshieldPreimage.value;
-
-        // The relayer fee is carved out of the bridged amount, so it must be strictly below it (the
-        // same rule real CCTP V2 depositForBurn enforces)
-        require(maxFee < base, "TransactModule: maxFee must be below amount");
-
-        // Encode the hook payload the client-side pool will decode
-        bytes memory hookData = CCTPPayloadLib.encodeUnshield(
-            UnshieldData({ recipient: finalRecipient, uniqueNonce: uniqueNonce })
-        );
-
-        // Burn via CCTP (allowance reset first, then exact per-call approval)
-        IERC20(usdc).safeApprove(tokenMessenger, 0);
-        IERC20(usdc).safeApprove(tokenMessenger, base);
-
-        ITokenMessengerV2(tokenMessenger).depositForBurnWithHook(
-            base,
-            destinationDomain,
-            remotePools[destinationDomain],
-            usdc,
-            remoteHookRouters[destinationDomain],
-            maxFee,
-            defaultFinalityThreshold > 0 ? defaultFinalityThreshold : CCTPFinality.STANDARD,
-            hookData
-        );
-        nonce = 0; // CCTP V2 depositForBurnWithHook does not return a nonce
-
-        // Emit events
-        emit CrossChainUnshieldInitiated(destinationDomain, finalRecipient, base, nonce);
-        emit Unshield(finalRecipient, _transaction.unshieldPreimage.token, base, 0);
 
         // Record the liveness marker for wallet sync
         lastEventBlock = block.number;
@@ -423,11 +238,9 @@ contract TransactModule is PrivacyPoolStorage, ITransactModule {
         // Get recipient from npk (address encoded as bytes32)
         address recipient = address(uint160(uint256(_note.npk)));
 
-        // Never unshield to the pool itself. A cross-chain unshield proof pays out to the pool
-        // (its USDC is burned via CCTP on the atomic path, which does not call this function).
-        // Blocking recipient == pool here stops the cross-path replay: submitting that same proof
-        // through plain transact() would otherwise send USDC pool->pool, burn the note, and strand
-        // the funds (issue #364 cross-path replay). No legitimate local unshield targets the pool address.
+        // Never unshield to the pool itself: a pool->pool payout would burn the note while the
+        // tokens stay in the pool with no note backing them, stranding the value. No legitimate
+        // unshield targets the pool address (issue #364).
         require(recipient != address(this), "TransactModule: unshield to pool");
 
         // Pay the full preimage value; the trailing zero keeps the 4-field event shape.

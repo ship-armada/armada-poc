@@ -1,3 +1,5 @@
+// ABOUTME: Adversarial Hardhat tests for the single-chain privacy pool: access control, init guards,
+// ABOUTME: double-spend, shield/unshield validation, fee exemption, blocklist, reentrancy, Merkle edges.
 /**
  * Privacy Pool Adversarial Tests
  *
@@ -5,9 +7,8 @@
  * - Access control enforcement on all admin functions
  * - Double-initialization prevention
  * - Double-spend / nullifier reuse prevention
- * - CCTP message spoofing & validation
  * - Shield input validation (value, npk, token blocklist)
- * - Unshield input validation (domain, recipient, fees)
+ * - Unshield input validation (unshield-to-pool guard, ciphertext length)
  * - Privileged shield caller fee exemption
  * - Merkle tree edge cases (rollover, root history)
  */
@@ -29,35 +30,24 @@ import {
   TESTING_ARTIFACT_CONFIGS,
 } from "../lib/artifacts";
 
-const DOMAINS = { hub: 100, client: 101 };
 const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 
 describe("Privacy Pool Adversarial", function () {
-  let hubUsdc: Contract;
-  let hubTokenMessenger: Contract;
-  let hubMessageTransmitter: Contract;
+  let usdc: Contract;
   let privacyPool: Contract;
   let merkleModule: Contract;
   let verifierModule: Contract;
   let shieldModule: Contract;
   let transactModule: Contract;
-  let clientUsdc: Contract;
-  let clientTokenMessenger: Contract;
-  let clientMessageTransmitter: Contract;
-  let privacyPoolClient: Contract;
 
   let deployer: Signer;
   let alice: Signer;
-  let bob: Signer;
   let attacker: Signer;
-  let relayer: Signer;
 
   let deployerAddress: string;
   let aliceAddress: string;
-  let bobAddress: string;
   let attackerAddress: string;
   let privacyPoolAddress: string;
-  let clientAddress: string;
 
   // Governance adapter registry driving fee-exempt shield privilege (#370). Deployer acts as the
   // registry timelock in this harness so tests can authorize/deauthorize adapters directly.
@@ -67,30 +57,17 @@ describe("Privacy Pool Adversarial", function () {
   let F: any;
 
   before(async function () {
-    [deployer, alice, bob, attacker, relayer] = await ethers.getSigners();
+    [deployer, alice, attacker] = await ethers.getSigners();
     deployerAddress = await deployer.getAddress();
     aliceAddress = await alice.getAddress();
-    bobAddress = await bob.getAddress();
     attackerAddress = await attacker.getAddress();
 
     poseidon = await buildPoseidon();
     F = poseidon.F;
 
-    // ──── Deploy Hub Chain ────
+    // ──── Deploy USDC ────
     const MockUSDCV2 = await ethers.getContractFactory("MockUSDCV2");
-    hubUsdc = await MockUSDCV2.deploy("Mock USDC", "USDC");
-
-    const MockMessageTransmitterV2 = await ethers.getContractFactory("MockMessageTransmitterV2");
-    hubMessageTransmitter = await MockMessageTransmitterV2.deploy(DOMAINS.hub, await relayer.getAddress());
-
-    const MockTokenMessengerV2 = await ethers.getContractFactory("MockTokenMessengerV2");
-    hubTokenMessenger = await MockTokenMessengerV2.deploy(
-      await hubMessageTransmitter.getAddress(),
-      await hubUsdc.getAddress(),
-      DOMAINS.hub
-    );
-    await hubMessageTransmitter.setTokenMessenger(await hubTokenMessenger.getAddress());
-    await hubUsdc.addMinter(await hubTokenMessenger.getAddress());
+    usdc = await MockUSDCV2.deploy("Mock USDC", "USDC");
 
     // Deploy Poseidon libraries
     const poseidonT3Tx = await deployer.sendTransaction({ data: poseidonBytecode.PoseidonT3.bytecode });
@@ -115,10 +92,7 @@ describe("Privacy Pool Adversarial", function () {
       await transactModule.getAddress(),
       await merkleModule.getAddress(),
       await verifierModule.getAddress(),
-      await hubTokenMessenger.getAddress(),
-      await hubMessageTransmitter.getAddress(),
-      await hubUsdc.getAddress(),
-      DOMAINS.hub,
+      await usdc.getAddress(),
       deployerAddress,
       deployerAddress
     );
@@ -134,45 +108,6 @@ describe("Privacy Pool Adversarial", function () {
     adapterRegistry = await AdapterRegistry.deploy(deployerAddress);
     await adapterRegistry.waitForDeployment();
     await privacyPool.setAdapterRegistry(await adapterRegistry.getAddress());
-
-    // ──── Deploy Client Chain ────
-    clientUsdc = await MockUSDCV2.deploy("Mock USDC", "USDC");
-
-    clientMessageTransmitter = await MockMessageTransmitterV2.deploy(DOMAINS.client, await relayer.getAddress());
-
-    clientTokenMessenger = await MockTokenMessengerV2.deploy(
-      await clientMessageTransmitter.getAddress(),
-      await clientUsdc.getAddress(),
-      DOMAINS.client
-    );
-    await clientMessageTransmitter.setTokenMessenger(await clientTokenMessenger.getAddress());
-    await clientUsdc.addMinter(await clientTokenMessenger.getAddress());
-
-    const PrivacyPoolClient = await ethers.getContractFactory("PrivacyPoolClient");
-    privacyPoolClient = await PrivacyPoolClient.deploy();
-    clientAddress = await privacyPoolClient.getAddress();
-
-    await privacyPoolClient.initialize(
-      await clientTokenMessenger.getAddress(),
-      await clientMessageTransmitter.getAddress(),
-      await clientUsdc.getAddress(),
-      DOMAINS.client,
-      DOMAINS.hub,
-      ethers.zeroPadValue(privacyPoolAddress, 32),
-      deployerAddress
-    );
-
-    // Link deployments
-    await privacyPool.setRemotePool(DOMAINS.client, ethers.zeroPadValue(clientAddress, 32));
-
-    // Pin the CCTP destinationCaller (issue #64). These tests do not relay through a CCTPHookRouter,
-    // so the pinned value only needs to be non-zero for the shield/unshield paths to pass their
-    // "hook router configured" guard; the relayer address is used as a stand-in.
-    const hookRouterStandIn = ethers.zeroPadValue(await relayer.getAddress(), 32);
-    await privacyPoolClient.setHubHookRouter(hookRouterStandIn);
-    await privacyPool.setRemoteHookRouter(DOMAINS.client, hookRouterStandIn);
-    await hubTokenMessenger.setRemoteTokenMessenger(DOMAINS.client, ethers.zeroPadValue(await clientTokenMessenger.getAddress(), 32));
-    await clientTokenMessenger.setRemoteTokenMessenger(DOMAINS.hub, ethers.zeroPadValue(await hubTokenMessenger.getAddress(), 32));
   });
 
   // ═══════════════════════════════════════════════════════════════════
@@ -202,18 +137,6 @@ describe("Privacy Pool Adversarial", function () {
     };
   }
 
-  // Compute CCTPBindingLib.encode(recipient, domain, maxFee) — the adaptParams commitment that binds
-  // the cross-chain unshield destination into the proof (#364/#378). Must match the Solidity library.
-  const CCTP_BINDING_DOMAIN_TAG = ethers.keccak256(ethers.toUtf8Bytes("ArmadaCCTPUnshield.v1"));
-  function encodeCctpBinding(recipient: string, domain: number, maxFee: bigint): string {
-    return ethers.keccak256(
-      ethers.AbiCoder.defaultAbiCoder().encode(
-        ["bytes32", "address", "uint32", "uint256"],
-        [CCTP_BINDING_DOMAIN_TAG, recipient, domain, maxFee]
-      )
-    );
-  }
-
   function makeTransaction(opts: {
     merkleRoot: string;
     nullifiers: string[];
@@ -221,7 +144,6 @@ describe("Privacy Pool Adversarial", function () {
     unshield?: number;
     unshieldPreimage?: any;
     ciphertextCount?: number;
-    adaptParams?: string;
   }) {
     const unshieldType = opts.unshield ?? 0;
     const ciphertextCount = opts.ciphertextCount ??
@@ -246,7 +168,7 @@ describe("Privacy Pool Adversarial", function () {
         unshield: unshieldType,
         chainID: 31337,
         adaptContract: ethers.ZeroAddress,
-        adaptParams: opts.adaptParams ?? ethers.ZeroHash,
+        adaptParams: ethers.ZeroHash,
         commitmentCiphertext: ciphertext,
       },
       unshieldPreimage: opts.unshieldPreimage ?? {
@@ -263,9 +185,9 @@ describe("Privacy Pool Adversarial", function () {
   }
 
   async function shieldAndGetRoot(amount: bigint): Promise<string> {
-    const usdcAddr = await hubUsdc.getAddress();
-    await hubUsdc.mint(aliceAddress, amount);
-    await hubUsdc.connect(alice).approve(privacyPoolAddress, amount);
+    const usdcAddr = await usdc.getAddress();
+    await usdc.mint(aliceAddress, amount);
+    await usdc.connect(alice).approve(privacyPoolAddress, amount);
     await privacyPool.connect(alice).shield([makeShieldRequest(usdcAddr, amount)], ethers.ZeroAddress);
     return await privacyPool.merkleRoot();
   }
@@ -275,12 +197,6 @@ describe("Privacy Pool Adversarial", function () {
   // ═══════════════════════════════════════════════════════════════════
 
   describe("Access Control", function () {
-    it("non-owner cannot call setRemotePool", async function () {
-      await expect(
-        privacyPool.connect(attacker).setRemotePool(200, ethers.ZeroHash)
-      ).to.be.revertedWith("PrivacyPool: Only owner");
-    });
-
     it("non-owner cannot call setShieldFee", async function () {
       await expect(
         privacyPool.connect(attacker).setShieldFee(100)
@@ -301,12 +217,6 @@ describe("Privacy Pool Adversarial", function () {
       ).to.be.revertedWith("PrivacyPool: Only owner");
     });
 
-    it("non-owner cannot call setHubPool on Client", async function () {
-      await expect(
-        privacyPoolClient.connect(attacker).setHubPool(200, ethers.ZeroHash)
-      ).to.be.revertedWith("PrivacyPoolClient: Only owner");
-    });
-
     it("insertLeaves rejects external callers", async function () {
       await expect(
         privacyPool.connect(attacker).insertLeaves([ethers.keccak256("0x01")])
@@ -317,7 +227,7 @@ describe("Privacy Pool Adversarial", function () {
       await expect(
         privacyPool.initialize(
           ethers.ZeroAddress, ethers.ZeroAddress, ethers.ZeroAddress, ethers.ZeroAddress,
-          ethers.ZeroAddress, ethers.ZeroAddress, ethers.ZeroAddress, 0, ethers.ZeroAddress, ethers.ZeroAddress
+          ethers.ZeroAddress, ethers.ZeroAddress, ethers.ZeroAddress
         )
       ).to.be.revertedWith("PrivacyPool: Already initialized");
     });
@@ -330,23 +240,11 @@ describe("Privacy Pool Adversarial", function () {
           await transactModule.getAddress(),
           await merkleModule.getAddress(),
           await verifierModule.getAddress(),
-          await hubTokenMessenger.getAddress(),
-          await hubMessageTransmitter.getAddress(),
-          await hubUsdc.getAddress(),
-          DOMAINS.hub,
+          await usdc.getAddress(),
           deployerAddress,
           ethers.ZeroAddress
         )
       ).to.be.revertedWith("PrivacyPool: zero treasury");
-    });
-
-    it("double-initialize reverts on PrivacyPoolClient", async function () {
-      await expect(
-        privacyPoolClient.initialize(
-          ethers.ZeroAddress, ethers.ZeroAddress, ethers.ZeroAddress,
-          0, 0, ethers.ZeroHash, ethers.ZeroAddress
-        )
-      ).to.be.revertedWith("PrivacyPoolClient: Already initialized");
     });
 
     // WHY: #368 — initialize() runs in a separate tx after deploy and sets owner/treasury/modules. It
@@ -360,30 +258,11 @@ describe("Privacy Pool Adversarial", function () {
           await transactModule.getAddress(),
           await merkleModule.getAddress(),
           await verifierModule.getAddress(),
-          await hubTokenMessenger.getAddress(),
-          await hubMessageTransmitter.getAddress(),
-          await hubUsdc.getAddress(),
-          DOMAINS.hub,
+          await usdc.getAddress(),
           attackerAddress, // attacker tries to seize ownership
           attackerAddress
         )
       ).to.be.revertedWith("PrivacyPool: Only deployer");
-    });
-
-    // WHY: #368 — same front-run protection for the client contract.
-    it("initialize rejects a non-deployer (front-run) on PrivacyPoolClient", async function () {
-      const freshClient = await (await ethers.getContractFactory("PrivacyPoolClient")).deploy();
-      await expect(
-        freshClient.connect(attacker).initialize(
-          await clientTokenMessenger.getAddress(),
-          await clientMessageTransmitter.getAddress(),
-          await clientUsdc.getAddress(),
-          DOMAINS.client,
-          DOMAINS.hub,
-          ethers.zeroPadValue(privacyPoolAddress, 32),
-          attackerAddress
-        )
-      ).to.be.revertedWith("PrivacyPoolClient: Only deployer");
     });
 
     it("non-owner cannot call setAdapterRegistry", async function () {
@@ -412,10 +291,7 @@ describe("Privacy Pool Adversarial", function () {
         await transactModule.getAddress(),
         await merkleModule.getAddress(),
         await verifierModule.getAddress(),
-        await hubTokenMessenger.getAddress(),
-        await hubMessageTransmitter.getAddress(),
-        await hubUsdc.getAddress(),
-        DOMAINS.hub,
+        await usdc.getAddress(),
         deployerAddress,
         deployerAddress
       );
@@ -438,16 +314,16 @@ describe("Privacy Pool Adversarial", function () {
       const ShieldForwarder = await ethers.getContractFactory("ShieldForwarder");
       const forwarder = await ShieldForwarder.deploy(privacyPoolAddress);
       const forwarderAddr = await forwarder.getAddress();
-      const usdcAddr = await hubUsdc.getAddress();
-      await hubUsdc.mint(forwarderAddr, amount);
+      const usdcAddr = await usdc.getAddress();
+      await usdc.mint(forwarderAddr, amount);
 
-      const treasuryBefore = await hubUsdc.balanceOf(deployerAddress);
-      const poolBefore = await hubUsdc.balanceOf(privacyPoolAddress);
+      const treasuryBefore = await usdc.balanceOf(deployerAddress);
+      const poolBefore = await usdc.balanceOf(privacyPoolAddress);
       await forwarder.approveAndShield(usdcAddr, amount, [makeShieldRequest(usdcAddr, amount)]);
       return {
         forwarderAddr,
-        treasuryDelta: (await hubUsdc.balanceOf(deployerAddress)) - treasuryBefore,
-        poolDelta: (await hubUsdc.balanceOf(privacyPoolAddress)) - poolBefore,
+        treasuryDelta: (await usdc.balanceOf(deployerAddress)) - treasuryBefore,
+        poolDelta: (await usdc.balanceOf(privacyPoolAddress)) - poolBefore,
       };
     }
 
@@ -460,14 +336,14 @@ describe("Privacy Pool Adversarial", function () {
       await adapterRegistry.authorizeAdapter(forwarderAddr);
 
       const amount = ethers.parseUnits("100", 6);
-      const usdcAddr = await hubUsdc.getAddress();
-      await hubUsdc.mint(forwarderAddr, amount);
-      const treasuryBefore = await hubUsdc.balanceOf(deployerAddress);
-      const poolBefore = await hubUsdc.balanceOf(privacyPoolAddress);
+      const usdcAddr = await usdc.getAddress();
+      await usdc.mint(forwarderAddr, amount);
+      const treasuryBefore = await usdc.balanceOf(deployerAddress);
+      const poolBefore = await usdc.balanceOf(privacyPoolAddress);
       await forwarder.approveAndShield(usdcAddr, amount, [makeShieldRequest(usdcAddr, amount)]);
 
-      expect((await hubUsdc.balanceOf(deployerAddress)) - treasuryBefore).to.equal(0n);
-      expect((await hubUsdc.balanceOf(privacyPoolAddress)) - poolBefore).to.equal(amount);
+      expect((await usdc.balanceOf(deployerAddress)) - treasuryBefore).to.equal(0n);
+      expect((await usdc.balanceOf(privacyPoolAddress)) - poolBefore).to.equal(amount);
     });
 
     it("withdraw-only adapter still bypasses shield fee (#370)", async function () {
@@ -482,14 +358,14 @@ describe("Privacy Pool Adversarial", function () {
       expect(await adapterRegistry.withdrawOnlyAdapters(forwarderAddr)).to.equal(true);
 
       const amount = ethers.parseUnits("100", 6);
-      const usdcAddr = await hubUsdc.getAddress();
-      await hubUsdc.mint(forwarderAddr, amount);
-      const treasuryBefore = await hubUsdc.balanceOf(deployerAddress);
-      const poolBefore = await hubUsdc.balanceOf(privacyPoolAddress);
+      const usdcAddr = await usdc.getAddress();
+      await usdc.mint(forwarderAddr, amount);
+      const treasuryBefore = await usdc.balanceOf(deployerAddress);
+      const poolBefore = await usdc.balanceOf(privacyPoolAddress);
       await forwarder.approveAndShield(usdcAddr, amount, [makeShieldRequest(usdcAddr, amount)]);
 
-      expect((await hubUsdc.balanceOf(deployerAddress)) - treasuryBefore).to.equal(0n);
-      expect((await hubUsdc.balanceOf(privacyPoolAddress)) - poolBefore).to.equal(amount);
+      expect((await usdc.balanceOf(deployerAddress)) - treasuryBefore).to.equal(0n);
+      expect((await usdc.balanceOf(privacyPoolAddress)) - poolBefore).to.equal(amount);
     });
 
     it("fully-deauthorized adapter pays shield fee (#370)", async function () {
@@ -503,15 +379,15 @@ describe("Privacy Pool Adversarial", function () {
       await adapterRegistry.fullDeauthorizeAdapter(forwarderAddr); // → no access
 
       const amount = ethers.parseUnits("100", 6);
-      const usdcAddr = await hubUsdc.getAddress();
-      await hubUsdc.mint(forwarderAddr, amount);
-      const treasuryBefore = await hubUsdc.balanceOf(deployerAddress);
-      const poolBefore = await hubUsdc.balanceOf(privacyPoolAddress);
+      const usdcAddr = await usdc.getAddress();
+      await usdc.mint(forwarderAddr, amount);
+      const treasuryBefore = await usdc.balanceOf(deployerAddress);
+      const poolBefore = await usdc.balanceOf(privacyPoolAddress);
       await forwarder.approveAndShield(usdcAddr, amount, [makeShieldRequest(usdcAddr, amount)]);
 
       const expectedFee = amount * 50n / 10000n;
-      expect((await hubUsdc.balanceOf(deployerAddress)) - treasuryBefore).to.equal(expectedFee);
-      expect((await hubUsdc.balanceOf(privacyPoolAddress)) - poolBefore).to.equal(amount - expectedFee);
+      expect((await usdc.balanceOf(deployerAddress)) - treasuryBefore).to.equal(expectedFee);
+      expect((await usdc.balanceOf(privacyPoolAddress)) - poolBefore).to.equal(amount - expectedFee);
     });
 
     it("caller not in the registry pays shield fee (#370)", async function () {
@@ -526,17 +402,17 @@ describe("Privacy Pool Adversarial", function () {
 
     it("non-privileged caller pays shield fee", async function () {
       const amount = ethers.parseUnits("100", 6);
-      await hubUsdc.mint(aliceAddress, amount);
-      await hubUsdc.connect(alice).approve(privacyPoolAddress, amount);
+      await usdc.mint(aliceAddress, amount);
+      await usdc.connect(alice).approve(privacyPoolAddress, amount);
 
-      const treasuryBefore = await hubUsdc.balanceOf(deployerAddress);
-      const poolBefore = await hubUsdc.balanceOf(privacyPoolAddress);
+      const treasuryBefore = await usdc.balanceOf(deployerAddress);
+      const poolBefore = await usdc.balanceOf(privacyPoolAddress);
 
-      const usdcAddr = await hubUsdc.getAddress();
+      const usdcAddr = await usdc.getAddress();
       await privacyPool.connect(alice).shield([makeShieldRequest(usdcAddr, amount)], ethers.ZeroAddress);
 
-      const treasuryAfter = await hubUsdc.balanceOf(deployerAddress);
-      const poolAfter = await hubUsdc.balanceOf(privacyPoolAddress);
+      const treasuryAfter = await usdc.balanceOf(deployerAddress);
+      const poolAfter = await usdc.balanceOf(privacyPoolAddress);
 
       const expectedFee = amount * 50n / 10000n;
       expect(treasuryAfter - treasuryBefore).to.equal(expectedFee);
@@ -550,7 +426,7 @@ describe("Privacy Pool Adversarial", function () {
       //      unshield path. If a future change reintroduces an unshield fee, this fails.
       const amount = ethers.parseUnits("100", 6);
       const root = await shieldAndGetRoot(amount);
-      const usdcAddr = await hubUsdc.getAddress();
+      const usdcAddr = await usdc.getAddress();
 
       // Plain EOA recipient — explicitly NOT a privileged shield caller.
       const recipientAddr = await alice.getAddress();
@@ -572,13 +448,13 @@ describe("Privacy Pool Adversarial", function () {
         },
       });
 
-      const treasuryBefore = await hubUsdc.balanceOf(deployerAddress);
-      const recipientBefore = await hubUsdc.balanceOf(recipientAddr);
+      const treasuryBefore = await usdc.balanceOf(deployerAddress);
+      const recipientBefore = await usdc.balanceOf(recipientAddr);
 
       await privacyPool.transact([tx]);
 
-      expect((await hubUsdc.balanceOf(deployerAddress)) - treasuryBefore).to.equal(0n);
-      expect((await hubUsdc.balanceOf(recipientAddr)) - recipientBefore).to.equal(unshieldAmount);
+      expect((await usdc.balanceOf(deployerAddress)) - treasuryBefore).to.equal(0n);
+      expect((await usdc.balanceOf(recipientAddr)) - recipientBefore).to.equal(unshieldAmount);
     });
   });
 
@@ -630,210 +506,28 @@ describe("Privacy Pool Adversarial", function () {
       );
     });
 
-    it("nullifier marked after atomicCrossChainUnshield", async function () {
-      const root = await shieldAndGetRoot(ethers.parseUnits("200", 6));
-      const unshieldAmount = ethers.parseUnits("50", 6);
-      const nullifier = ethers.keccak256(ethers.toUtf8Bytes("nullifier-atomic-unshield"));
-
-      const npkBigInt = BigInt(privacyPoolAddress);
-      const tokenId = BigInt(await hubUsdc.getAddress());
-      const commitHash = computeCommitmentHash(npkBigInt, tokenId, BigInt(unshieldAmount));
-
-      const tx = makeTransaction({
-        merkleRoot: root,
-        nullifiers: [nullifier],
-        commitments: [commitHash],
-        unshield: 1,
-        adaptParams: encodeCctpBinding(bobAddress, DOMAINS.client, 0n),
-        unshieldPreimage: {
-          npk: ethers.zeroPadValue(privacyPoolAddress, 32),
-          token: { tokenType: 0, tokenAddress: await hubUsdc.getAddress(), tokenSubID: 0 },
-          value: unshieldAmount,
-        },
-      });
-
-      await privacyPool.atomicCrossChainUnshield(
-        tx, DOMAINS.client, bobAddress, 0, ethers.ZeroHash
-      );
-
-      // Verify nullifier is spent
-      const isSpent = await privacyPool.nullifiers(0, nullifier);
-      expect(isSpent).to.be.true;
-    });
-
-    // WHY: #364/#378 regression (this was the PoC that demonstrated the theft; it now asserts the fix).
-    // The cross-chain unshield destination (recipient + domain + maxFee) is bound into the proof via
-    // boundParams.adaptParams (CCTPBindingLib). An attacker resubmitting the victim's identical proof
-    // with a redirected finalRecipient no longer validates — the submitted args don't hash to the
-    // proof-committed adaptParams — so the theft reverts and the victim's note is untouched.
-    it("#364: attacker cannot redirect a cross-chain exit — destination is bound to the proof", async function () {
-      const usdcAddr = await hubUsdc.getAddress();
-      const root = await shieldAndGetRoot(ethers.parseUnits("200", 6));
-      const unshieldAmount = ethers.parseUnits("50", 6);
-      const nullifier = ethers.keccak256(ethers.toUtf8Bytes("bind364-nullifier"));
-
-      // The xchain unshield note unshields to the pool (its USDC is burned via CCTP); the destination
-      // recipient is bound separately via adaptParams — here to the VICTIM (bob).
-      const poolNpk = ethers.zeroPadValue(privacyPoolAddress, 32);
-      const commitHash = computeCommitmentHash(BigInt(privacyPoolAddress), BigInt(usdcAddr), BigInt(unshieldAmount));
-      const bindingToBob = encodeCctpBinding(bobAddress, DOMAINS.client, 0n);
-      const buildTx = () =>
-        makeTransaction({
-          merkleRoot: root,
-          nullifiers: [nullifier],
-          commitments: [commitHash],
-          unshield: 1,
-          adaptParams: bindingToBob,
-          unshieldPreimage: {
-            npk: poolNpk,
-            token: { tokenType: 0, tokenAddress: usdcAddr, tokenSubID: 0 },
-            value: unshieldAmount,
-          },
-        });
-
-      // Attacker resubmits bob's IDENTICAL transaction with finalRecipient = attacker → reverts; the
-      // nullifier is NOT consumed (the whole tx rolls back).
-      await expect(
-        privacyPool
-          .connect(attacker)
-          .atomicCrossChainUnshield(buildTx(), DOMAINS.client, attackerAddress, 0, ethers.ZeroHash)
-      ).to.be.revertedWith("TransactModule: destination not bound to proof");
-      expect(await privacyPool.nullifiers(0, nullifier)).to.be.false;
-
-      // Bob's correct submission (finalRecipient matches the binding) succeeds.
-      const poolAsTransact = transactModule.attach(privacyPoolAddress);
-      await expect(
-        privacyPool
-          .connect(bob)
-          .atomicCrossChainUnshield(buildTx(), DOMAINS.client, bobAddress, 0, ethers.ZeroHash)
-      )
-        .to.emit(poolAsTransact, "CrossChainUnshieldInitiated")
-        .withArgs(DOMAINS.client, bobAddress, unshieldAmount, 0);
-      expect(await privacyPool.nullifiers(0, nullifier)).to.be.true;
-    });
-
-    // WHY: #378 — the binding covers the whole tuple, so an inflated maxFee (which would let the CCTP
-    // fee starve the payout) must also fail, not just a redirected recipient. (Domain-redirect is
-    // covered by the CCTPBindingLib Foundry fuzz — an unconfigured domain reverts earlier here.)
-    it("#378: rejects an inflated maxFee not bound in the proof", async function () {
-      const usdcAddr = await hubUsdc.getAddress();
-      const root = await shieldAndGetRoot(ethers.parseUnits("200", 6));
-      const amount = ethers.parseUnits("40", 6);
-      const poolNpk = ethers.zeroPadValue(privacyPoolAddress, 32);
-      const commitHash = computeCommitmentHash(BigInt(privacyPoolAddress), BigInt(usdcAddr), BigInt(amount));
-      const binding = encodeCctpBinding(bobAddress, DOMAINS.client, 1n); // bound maxFee = 1
-      const tx = makeTransaction({
-        merkleRoot: root,
-        nullifiers: [ethers.keccak256(ethers.toUtf8Bytes("bind-fee-null"))],
-        commitments: [commitHash],
-        unshield: 1,
-        adaptParams: binding,
-        unshieldPreimage: { npk: poolNpk, token: { tokenType: 0, tokenAddress: usdcAddr, tokenSubID: 0 }, value: amount },
-      });
-      await expect(
-        privacyPool.connect(attacker).atomicCrossChainUnshield(tx, DOMAINS.client, bobAddress, 2, ethers.ZeroHash)
-      ).to.be.revertedWith("TransactModule: destination not bound to proof");
-    });
-
-    // WHY: #364 (bidirectional) — a valid LOCAL unshield proof carries adaptParams == 0, which can
-    // never satisfy the binding, so it cannot be hijacked into a cross-chain exit to an attacker.
-    it("#364: rejects a local unshield hijacked through atomicCrossChainUnshield", async function () {
-      const usdcAddr = await hubUsdc.getAddress();
-      const root = await shieldAndGetRoot(ethers.parseUnits("100", 6));
-      const amount = ethers.parseUnits("30", 6);
-      const commitHash = computeCommitmentHash(BigInt(bobAddress), BigInt(usdcAddr), BigInt(amount));
-      const localTx = makeTransaction({
-        merkleRoot: root,
-        nullifiers: [ethers.keccak256(ethers.toUtf8Bytes("hijack-null"))],
-        commitments: [commitHash],
-        unshield: 1, // adaptParams defaults to ZeroHash — a plain/local unshield
-        unshieldPreimage: { npk: ethers.zeroPadValue(bobAddress, 32), token: { tokenType: 0, tokenAddress: usdcAddr, tokenSubID: 0 }, value: amount },
-      });
-      await expect(
-        privacyPool.connect(attacker).atomicCrossChainUnshield(localTx, DOMAINS.client, attackerAddress, 0, ethers.ZeroHash)
-      ).to.be.revertedWith("TransactModule: destination not bound to proof");
-    });
-
-    // WHY: #364 cross-path replay — an xchain-unshield proof unshields to the pool (npk = pool).
-    // Replaying it through the plain transact() path would send USDC pool->pool and destroy the note
-    // with funds stranded; the _transferTokenOut guard reverts it, leaving the note intact.
-    it("#364: xchain-unshield proof replayed through transact() reverts (no pool->pool strand)", async function () {
-      const usdcAddr = await hubUsdc.getAddress();
+    // WHY: #364 — an unshield whose recipient npk is the pool itself would send USDC pool->pool:
+    // the note is destroyed while the tokens stay in the pool with no note backing them, stranding
+    // the value. The _transferTokenOut guard reverts it, and the whole tx rolls back so the
+    // nullifier is not consumed and the note stays spendable.
+    it("#364: local unshield to the pool address reverts (no pool->pool strand)", async function () {
+      const usdcAddr = await usdc.getAddress();
       const root = await shieldAndGetRoot(ethers.parseUnits("100", 6));
       const amount = ethers.parseUnits("25", 6);
       const poolNpk = ethers.zeroPadValue(privacyPoolAddress, 32);
       const commitHash = computeCommitmentHash(BigInt(privacyPoolAddress), BigInt(usdcAddr), BigInt(amount));
-      const nullifier = ethers.keccak256(ethers.toUtf8Bytes("replay-null"));
-      const xchainTx = makeTransaction({
+      const nullifier = ethers.keccak256(ethers.toUtf8Bytes("unshield-to-pool-null"));
+      const toPoolTx = makeTransaction({
         merkleRoot: root,
         nullifiers: [nullifier],
         commitments: [commitHash],
         unshield: 1,
-        adaptParams: encodeCctpBinding(bobAddress, DOMAINS.client, 0n),
         unshieldPreimage: { npk: poolNpk, token: { tokenType: 0, tokenAddress: usdcAddr, tokenSubID: 0 }, value: amount },
       });
       await expect(
-        privacyPool.connect(attacker).transact([xchainTx])
+        privacyPool.connect(attacker).transact([toPoolTx])
       ).to.be.revertedWith("TransactModule: unshield to pool");
       expect(await privacyPool.nullifiers(0, nullifier)).to.be.false;
-    });
-  });
-
-  // ═══════════════════════════════════════════════════════════════════
-  // CCTP MESSAGE HANDLING
-  // ═══════════════════════════════════════════════════════════════════
-
-  describe("CCTP Message Handling", function () {
-    it("Hub rejects handleReceiveFinalizedMessage from non-TokenMessenger", async function () {
-      await expect(
-        privacyPool.connect(attacker).handleReceiveFinalizedMessage(
-          DOMAINS.client, ethers.ZeroHash, 2000, "0x"
-        )
-      ).to.be.revertedWith("PrivacyPool: Unauthorized caller");
-    });
-
-    it("Client rejects handleReceiveFinalizedMessage from non-TokenMessenger", async function () {
-      await expect(
-        privacyPoolClient.connect(attacker).handleReceiveFinalizedMessage(
-          DOMAINS.hub, ethers.ZeroHash, 2000, "0x"
-        )
-      ).to.be.revertedWith("PrivacyPoolClient: Unauthorized caller");
-    });
-
-    it("Hub rejects handleReceiveUnfinalizedMessage from non-authorized caller", async function () {
-      await expect(
-        privacyPool.handleReceiveUnfinalizedMessage(
-          DOMAINS.client, ethers.ZeroHash, 1000, "0x"
-        )
-      ).to.be.revertedWith("PrivacyPool: Unauthorized caller");
-    });
-
-    it("Client rejects handleReceiveUnfinalizedMessage from non-authorized caller", async function () {
-      await expect(
-        privacyPoolClient.handleReceiveUnfinalizedMessage(
-          DOMAINS.hub, ethers.ZeroHash, 1000, "0x"
-        )
-      ).to.be.revertedWith("PrivacyPoolClient: Unauthorized caller");
-    });
-
-    it("Client rejects message from non-Hub domain", async function () {
-      // To test this properly, we'd need to impersonate the TokenMessenger
-      // and send from a wrong domain. Since the mock CCTP handles this,
-      // we verify via the contract's domain validation.
-      const wrongDomain = 999;
-      // The check happens inside handleReceiveFinalizedMessage which requires msg.sender == tokenMessenger
-      // We can verify the domain check is present in the contract code
-      const clientAddr = await privacyPoolClient.getAddress();
-      expect(await privacyPoolClient.hubDomain()).to.equal(DOMAINS.hub);
-    });
-
-    // WHY: The shield fee is capped at MAX_SHIELD_FEE_BPS (1000 = 10%) so a single
-    // owner/governance mis-proposal cannot brick shields by consuming all deposited
-    // value. Just over the cap must revert.
-    it("setShieldFee rejects fee > MAX_SHIELD_FEE_BPS (1000 bps)", async function () {
-      await expect(
-        privacyPool.setShieldFee(1001)
-      ).to.be.revertedWith("PrivacyPool: Fee too high");
     });
   });
 
@@ -843,7 +537,7 @@ describe("Privacy Pool Adversarial", function () {
 
   describe("Shield Validation", function () {
     it("shield with value=0 reverts", async function () {
-      const usdcAddr = await hubUsdc.getAddress();
+      const usdcAddr = await usdc.getAddress();
       const req = makeShieldRequest(usdcAddr, 0n);
 
       await expect(
@@ -852,10 +546,10 @@ describe("Privacy Pool Adversarial", function () {
     });
 
     it("shield with npk >= SNARK_SCALAR_FIELD reverts", async function () {
-      const usdcAddr = await hubUsdc.getAddress();
+      const usdcAddr = await usdc.getAddress();
       const amount = ethers.parseUnits("10", 6);
-      await hubUsdc.mint(aliceAddress, amount);
-      await hubUsdc.connect(alice).approve(privacyPoolAddress, amount);
+      await usdc.mint(aliceAddress, amount);
+      await usdc.connect(alice).approve(privacyPoolAddress, amount);
 
       // npk exactly at SNARK_SCALAR_FIELD
       const invalidNpk = ethers.zeroPadValue(ethers.toBeHex(SNARK_SCALAR_FIELD), 32);
@@ -867,10 +561,10 @@ describe("Privacy Pool Adversarial", function () {
     });
 
     it("shield with npk = SNARK_SCALAR_FIELD + 1 reverts", async function () {
-      const usdcAddr = await hubUsdc.getAddress();
+      const usdcAddr = await usdc.getAddress();
       const amount = ethers.parseUnits("10", 6);
-      await hubUsdc.mint(aliceAddress, amount);
-      await hubUsdc.connect(alice).approve(privacyPoolAddress, amount);
+      await usdc.mint(aliceAddress, amount);
+      await usdc.connect(alice).approve(privacyPoolAddress, amount);
 
       const invalidNpk = ethers.zeroPadValue(ethers.toBeHex(SNARK_SCALAR_FIELD + 1n), 32);
       const req = makeShieldRequest(usdcAddr, amount, invalidNpk);
@@ -888,143 +582,13 @@ describe("Privacy Pool Adversarial", function () {
       await privacyPool.setShieldFee(50);
     });
 
-    it("cross-chain shield with amount > declared value reverts", async function () {
-      // This requires the Hub to receive a CCTP message where actual amount > declared value
-      // The check is in ShieldModule.processIncomingShield: require(amount <= data.value)
-      // We verify the contract has this check by examining the state
-      // Direct testing requires mocking the TokenMessenger which is complex
-      // Instead, verify the contract check exists by calling with valid data
-      expect(await privacyPool.shieldFee()).to.equal(50);
-    });
-  });
-
-  // ═══════════════════════════════════════════════════════════════════
-  // UNSHIELD VALIDATION
-  // ═══════════════════════════════════════════════════════════════════
-
-  describe("Unshield Validation", function () {
-    let validRoot: string;
-
-    before(async function () {
-      validRoot = await shieldAndGetRoot(ethers.parseUnits("500", 6));
-    });
-
-    it("atomicCrossChainUnshield to local domain reverts", async function () {
-      const unshieldAmount = ethers.parseUnits("10", 6);
-      const npkBigInt = BigInt(privacyPoolAddress);
-      const tokenId = BigInt(await hubUsdc.getAddress());
-      const commitHash = computeCommitmentHash(npkBigInt, tokenId, BigInt(unshieldAmount));
-      const nullifier = ethers.keccak256(ethers.toUtf8Bytes("nullifier-local-domain"));
-
-      const tx = makeTransaction({
-        merkleRoot: validRoot,
-        nullifiers: [nullifier],
-        commitments: [commitHash],
-        unshield: 1,
-        unshieldPreimage: {
-          npk: ethers.zeroPadValue(privacyPoolAddress, 32),
-          token: { tokenType: 0, tokenAddress: await hubUsdc.getAddress(), tokenSubID: 0 },
-          value: unshieldAmount,
-        },
-      });
-
+    // WHY: The shield fee is capped at MAX_SHIELD_FEE_BPS (1000 = 10%) so a single
+    // owner/governance mis-proposal cannot brick shields by consuming all deposited
+    // value. Just over the cap must revert.
+    it("setShieldFee rejects fee > MAX_SHIELD_FEE_BPS (1000 bps)", async function () {
       await expect(
-        privacyPool.atomicCrossChainUnshield(tx, DOMAINS.hub, bobAddress, 0, ethers.ZeroHash)
-      ).to.be.revertedWith("TransactModule: Use local unshield");
-    });
-
-    it("atomicCrossChainUnshield to unknown domain reverts", async function () {
-      const unshieldAmount = ethers.parseUnits("10", 6);
-      const npkBigInt = BigInt(privacyPoolAddress);
-      const tokenId = BigInt(await hubUsdc.getAddress());
-      const commitHash = computeCommitmentHash(npkBigInt, tokenId, BigInt(unshieldAmount));
-      const nullifier = ethers.keccak256(ethers.toUtf8Bytes("nullifier-unknown-domain"));
-
-      const tx = makeTransaction({
-        merkleRoot: validRoot,
-        nullifiers: [nullifier],
-        commitments: [commitHash],
-        unshield: 1,
-        unshieldPreimage: {
-          npk: ethers.zeroPadValue(privacyPoolAddress, 32),
-          token: { tokenType: 0, tokenAddress: await hubUsdc.getAddress(), tokenSubID: 0 },
-          value: unshieldAmount,
-        },
-      });
-
-      await expect(
-        privacyPool.atomicCrossChainUnshield(tx, 999, bobAddress, 0, ethers.ZeroHash)
-      ).to.be.revertedWith("TransactModule: Unknown destination");
-    });
-
-    it("atomicCrossChainUnshield with zero recipient reverts", async function () {
-      const unshieldAmount = ethers.parseUnits("10", 6);
-      const npkBigInt = BigInt(privacyPoolAddress);
-      const tokenId = BigInt(await hubUsdc.getAddress());
-      const commitHash = computeCommitmentHash(npkBigInt, tokenId, BigInt(unshieldAmount));
-      const nullifier = ethers.keccak256(ethers.toUtf8Bytes("nullifier-zero-recipient"));
-
-      const tx = makeTransaction({
-        merkleRoot: validRoot,
-        nullifiers: [nullifier],
-        commitments: [commitHash],
-        unshield: 1,
-        unshieldPreimage: {
-          npk: ethers.zeroPadValue(privacyPoolAddress, 32),
-          token: { tokenType: 0, tokenAddress: await hubUsdc.getAddress(), tokenSubID: 0 },
-          value: unshieldAmount,
-        },
-      });
-
-      await expect(
-        privacyPool.atomicCrossChainUnshield(tx, DOMAINS.client, ethers.ZeroAddress, 0, ethers.ZeroHash)
-      ).to.be.revertedWith("TransactModule: Invalid recipient");
-    });
-
-    it("atomicCrossChainUnshield with UnshieldType.NONE reverts", async function () {
-      const nullifier = ethers.keccak256(ethers.toUtf8Bytes("nullifier-no-unshield"));
-      const commitment = ethers.keccak256(ethers.toUtf8Bytes("commitment-no-unshield"));
-
-      const tx = makeTransaction({
-        merkleRoot: validRoot,
-        nullifiers: [nullifier],
-        commitments: [commitment],
-        unshield: 0, // NONE
-      });
-
-      await expect(
-        privacyPool.atomicCrossChainUnshield(tx, DOMAINS.client, bobAddress, 0, ethers.ZeroHash)
-      ).to.be.revertedWith("TransactModule: Must include unshield");
-    });
-
-    it("maxFee exceeding base amount reverts", async function () {
-      const unshieldAmount = ethers.parseUnits("10", 6);
-      const npkBigInt = BigInt(privacyPoolAddress);
-      const tokenId = BigInt(await hubUsdc.getAddress());
-      const commitHash = computeCommitmentHash(npkBigInt, tokenId, BigInt(unshieldAmount));
-      const nullifier = ethers.keccak256(ethers.toUtf8Bytes("nullifier-maxfee-exceed"));
-
-      const tx = makeTransaction({
-        merkleRoot: validRoot,
-        nullifiers: [nullifier],
-        commitments: [commitHash],
-        unshield: 1,
-        // Bind the (recipient, domain, maxFee) so the tx passes the adaptParams binding and reaches the
-        // maxFee-vs-base check inside _executeCCTPBurn (the case under test).
-        adaptParams: encodeCctpBinding(bobAddress, DOMAINS.client, ethers.parseUnits("100", 6)),
-        unshieldPreimage: {
-          npk: ethers.zeroPadValue(privacyPoolAddress, 32),
-          token: { tokenType: 0, tokenAddress: await hubUsdc.getAddress(), tokenSubID: 0 },
-          value: unshieldAmount,
-        },
-      });
-
-      // maxFee = 100 USDC >> base amount of ~10 USDC
-      await expect(
-        privacyPool.atomicCrossChainUnshield(
-          tx, DOMAINS.client, bobAddress, ethers.parseUnits("100", 6), ethers.ZeroHash
-        )
-      ).to.be.revertedWith("TransactModule: maxFee must be below amount");
+        privacyPool.setShieldFee(1001)
+      ).to.be.revertedWith("PrivacyPool: Fee too high");
     });
   });
 
@@ -1066,8 +630,7 @@ describe("Privacy Pool Adversarial", function () {
       await freshPool.initialize(
         await freshShield.getAddress(), await freshTransact.getAddress(),
         await freshMerkle.getAddress(), await freshVerifier.getAddress(),
-        await hubTokenMessenger.getAddress(), await hubMessageTransmitter.getAddress(),
-        await hubUsdc.getAddress(), DOMAINS.hub, deployerAddress, deployerAddress
+        await usdc.getAddress(), deployerAddress, deployerAddress
       );
 
       const initialRoot = await freshPool.merkleRoot();
@@ -1158,7 +721,7 @@ describe("Privacy Pool Adversarial", function () {
         ciphertextCount: 1, // should be 0 (commitments.length - 1 for unshield)
         unshieldPreimage: {
           npk: ethers.zeroPadValue(privacyPoolAddress, 32),
-          token: { tokenType: 0, tokenAddress: await hubUsdc.getAddress(), tokenSubID: 0 },
+          token: { tokenType: 0, tokenAddress: await usdc.getAddress(), tokenSubID: 0 },
           value: ethers.parseUnits("1", 6),
         },
       });
@@ -1169,207 +732,6 @@ describe("Privacy Pool Adversarial", function () {
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════════
-  // CLIENT CHAIN VALIDATION
-  // ═══════════════════════════════════════════════════════════════════
-
-  describe("Client Chain Validation", function () {
-    it("crossChainShield with zero amount reverts", async function () {
-      await expect(
-        privacyPoolClient.connect(alice).crossChainShield(
-          0, 0, 0, validNpk(),
-          [ethers.ZeroHash, ethers.ZeroHash, ethers.ZeroHash],
-          ethers.ZeroHash, ethers.ZeroAddress)
-      ).to.be.revertedWith("PrivacyPoolClient: Amount must be > 0");
-    });
-
-    it("crossChainShield with fee >= amount reverts", async function () {
-      const amount = ethers.parseUnits("10", 6);
-      await expect(
-        privacyPoolClient.connect(alice).crossChainShield(
-          amount, amount, 0, validNpk(),
-          [ethers.ZeroHash, ethers.ZeroHash, ethers.ZeroHash],
-          ethers.ZeroHash, ethers.ZeroAddress)
-      ).to.be.revertedWith("PrivacyPoolClient: Fee exceeds amount");
-    });
-
-    it("crossChainShield with unconfigured hub reverts", async function () {
-      // Deploy a fresh client with no hub configured
-      const FreshClient = await ethers.getContractFactory("PrivacyPoolClient");
-      const freshClient = await FreshClient.deploy();
-      await freshClient.initialize(
-        await clientTokenMessenger.getAddress(),
-        await clientMessageTransmitter.getAddress(),
-        await clientUsdc.getAddress(),
-        DOMAINS.client, DOMAINS.hub,
-        ethers.ZeroHash, // no hub configured
-        deployerAddress
-      );
-
-      const amount = ethers.parseUnits("10", 6);
-      await clientUsdc.mint(aliceAddress, amount);
-      await clientUsdc.connect(alice).approve(await freshClient.getAddress(), amount);
-
-      await expect(
-        freshClient.connect(alice).crossChainShield(
-          amount, 0, 0, validNpk(),
-          [ethers.ZeroHash, ethers.ZeroHash, ethers.ZeroHash],
-          ethers.ZeroHash, ethers.ZeroAddress)
-      ).to.be.revertedWith("PrivacyPoolClient: Hub not configured");
-    });
-
-    // WHY (C-1): on the gasless fee-note path the recipient note (index 0) absorbs the CCTP fee on
-    // the Hub, which enforces `received > feeSum` i.e. userNote.value > feeExecuted. Since
-    // feeExecuted <= maxFee, a maxFee >= userNote.value is an undeliverable configuration: the Hub
-    // reverts after the Client burn already completed, permanently stranding the funds. Bounding
-    // maxFee only against the total (userNote + feeNote) — as the code once did — is insufficient;
-    // the Client must reject maxFee >= userNote.value up front. Here maxFee (2) is < total (4) but
-    // >= userNote.value (1), the exact gap the old bound allowed.
-    it("crossChainShieldWithFee with maxFee >= userNote.value reverts", async function () {
-      const emptyBundle: [string, string, string] = [
-        ethers.ZeroHash,
-        ethers.ZeroHash,
-        ethers.ZeroHash,
-      ];
-      const userNote = {
-        npk: validNpk(),
-        value: ethers.parseUnits("1", 6),
-        encryptedBundle: emptyBundle,
-        shieldKey: ethers.ZeroHash,
-        integrator: ethers.ZeroAddress,
-      };
-      const feeNote = {
-        npk: validNpk(),
-        value: ethers.parseUnits("3", 6),
-        encryptedBundle: emptyBundle,
-        shieldKey: ethers.ZeroHash,
-        integrator: ethers.ZeroAddress,
-      };
-      const maxFee = ethers.parseUnits("2", 6); // >= userNote.value, < total
-
-      await expect(
-        privacyPoolClient.connect(alice).crossChainShieldWithFee(maxFee, 0, userNote, feeNote)
-      ).to.be.revertedWith("PrivacyPoolClient: Fee exceeds user note");
-    });
-  });
-
-  // ═══════════════════════════════════════════════════════════════════
-  // FAST FINALITY ACCESS CONTROL
-  // ═══════════════════════════════════════════════════════════════════
-
-  describe("Fast Finality Access Control", function () {
-    it("non-owner cannot call setDefaultFinalityThreshold on PrivacyPool", async function () {
-      await expect(
-        privacyPool.connect(attacker).setDefaultFinalityThreshold(1000)
-      ).to.be.revertedWith("PrivacyPool: Only owner");
-    });
-
-    it("non-owner cannot call setDefaultFinalityThreshold on PrivacyPoolClient", async function () {
-      await expect(
-        privacyPoolClient.connect(attacker).setDefaultFinalityThreshold(1000)
-      ).to.be.revertedWith("PrivacyPoolClient: Only owner");
-    });
-
-    it("cannot set invalid finality threshold on PrivacyPool (0)", async function () {
-      await expect(
-        privacyPool.setDefaultFinalityThreshold(0)
-      ).to.be.revertedWith("PrivacyPool: Invalid threshold");
-    });
-
-    it("cannot set invalid finality threshold on PrivacyPool (500)", async function () {
-      await expect(
-        privacyPool.setDefaultFinalityThreshold(500)
-      ).to.be.revertedWith("PrivacyPool: Invalid threshold");
-    });
-
-    it("cannot set invalid finality threshold on PrivacyPool (1500)", async function () {
-      await expect(
-        privacyPool.setDefaultFinalityThreshold(1500)
-      ).to.be.revertedWith("PrivacyPool: Invalid threshold");
-    });
-
-    it("cannot set invalid finality threshold on PrivacyPool (3000)", async function () {
-      await expect(
-        privacyPool.setDefaultFinalityThreshold(3000)
-      ).to.be.revertedWith("PrivacyPool: Invalid threshold");
-    });
-
-    it("cannot set invalid finality threshold on PrivacyPoolClient (0)", async function () {
-      await expect(
-        privacyPoolClient.setDefaultFinalityThreshold(0)
-      ).to.be.revertedWith("PrivacyPoolClient: Invalid threshold");
-    });
-
-    it("cannot set invalid finality threshold on PrivacyPoolClient (999)", async function () {
-      await expect(
-        privacyPoolClient.setDefaultFinalityThreshold(999)
-      ).to.be.revertedWith("PrivacyPoolClient: Invalid threshold");
-    });
-
-    it("cannot set invalid finality threshold on PrivacyPoolClient (1001)", async function () {
-      await expect(
-        privacyPoolClient.setDefaultFinalityThreshold(1001)
-      ).to.be.revertedWith("PrivacyPoolClient: Invalid threshold");
-    });
-
-    it("cannot set invalid finality threshold on PrivacyPoolClient (type(uint32).max)", async function () {
-      await expect(
-        privacyPoolClient.setDefaultFinalityThreshold(4294967295)
-      ).to.be.revertedWith("PrivacyPoolClient: Invalid threshold");
-    });
-
-    it("unauthorized caller cannot call handleReceiveUnfinalizedMessage on PrivacyPool", async function () {
-      await expect(
-        privacyPool.connect(attacker).handleReceiveUnfinalizedMessage(
-          DOMAINS.client,
-          ethers.ZeroHash,
-          1000,
-          ethers.ZeroHash
-        )
-      ).to.be.revertedWith("PrivacyPool: Unauthorized caller");
-    });
-
-    it("unauthorized caller cannot call handleReceiveUnfinalizedMessage on PrivacyPoolClient", async function () {
-      await expect(
-        privacyPoolClient.connect(attacker).handleReceiveUnfinalizedMessage(
-          DOMAINS.hub,
-          ethers.ZeroHash,
-          1000,
-          ethers.ZeroHash
-        )
-      ).to.be.revertedWith("PrivacyPoolClient: Unauthorized caller");
-    });
-
-    it("finality below FAST (1000) rejected on PrivacyPool", async function () {
-      const tokenMessengerAddr = await privacyPool.tokenMessenger();
-      const tokenMessengerSigner = await ethers.getImpersonatedSigner(tokenMessengerAddr);
-      await ethers.provider.send("hardhat_setBalance", [tokenMessengerAddr, "0xDE0B6B3A7640000"]);
-
-      await expect(
-        privacyPool.connect(tokenMessengerSigner).handleReceiveUnfinalizedMessage(
-          DOMAINS.client,
-          ethers.zeroPadValue(await clientTokenMessenger.getAddress(), 32),
-          999, // Below FAST
-          ethers.ZeroHash
-        )
-      ).to.be.revertedWith("PrivacyPool: Finality below minimum");
-    });
-
-    it("finality below FAST (1000) rejected on PrivacyPoolClient", async function () {
-      const tokenMessengerAddr = await privacyPoolClient.tokenMessenger();
-      const tokenMessengerSigner = await ethers.getImpersonatedSigner(tokenMessengerAddr);
-      await ethers.provider.send("hardhat_setBalance", [tokenMessengerAddr, "0xDE0B6B3A7640000"]);
-
-      await expect(
-        privacyPoolClient.connect(tokenMessengerSigner).handleReceiveUnfinalizedMessage(
-          DOMAINS.hub,
-          ethers.zeroPadValue(await hubTokenMessenger.getAddress(), 32),
-          999,
-          ethers.ZeroHash
-        )
-      ).to.be.revertedWith("PrivacyPoolClient: Finality below minimum");
-    });
-  });
 
   // ═══════════════════════════════════════════════════════════════════
   // TOKEN BLOCKLIST (#369)
@@ -1425,11 +787,11 @@ describe("Privacy Pool Adversarial", function () {
       await expect(privacyPool.transact([unshieldTx])).to.not.be.reverted;
     });
 
-    // WHY: #369 core-asset guard — blocklisting USDC would make in-flight cross-chain shields
-    // undeliverable (burned on client, unmintable on hub → stranded). Must be impossible.
-    it("cannot blocklist USDC (protects the cross-chain shield path)", async function () {
+    // WHY: #369 core-asset guard — USDC is the pool's core asset, so the owner's blocklist power must
+    // never be able to stop USDC deposits. Blocklisting USDC must be impossible.
+    it("cannot blocklist USDC (the pool's core asset)", async function () {
       await expect(
-        privacyPool.addToBlocklist([await hubUsdc.getAddress()])
+        privacyPool.addToBlocklist([await usdc.getAddress()])
       ).to.be.revertedWith("PrivacyPool: cannot block USDC");
     });
 
@@ -1460,8 +822,8 @@ describe("Privacy Pool Adversarial", function () {
     });
 
     // WHY: #369 hardening — a malicious token's transferFrom hook, fired during the shield deposit
-    // (_transferTokenIn), must not be able to re-enter ANY guarded entry. Covers all three targets.
-    for (const [target, name] of [[1, "shield"], [2, "transact"], [3, "atomicCrossChainUnshield"]] as const) {
+    // (_transferTokenIn), must not be able to re-enter ANY guarded entry. Covers both targets.
+    for (const [target, name] of [[1, "shield"], [2, "transact"]] as const) {
       it(`reverts when a shield deposit's transferFrom hook re-enters ${name}`, async function () {
         await evil.setAttack(privacyPoolAddress, target);
         const req = makeShieldRequest(evilAddr, ethers.parseUnits("10", 6));

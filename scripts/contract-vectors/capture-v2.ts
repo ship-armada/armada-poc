@@ -14,15 +14,11 @@
  * Covered:
  *   - adapterRegistry privilege (set-once, registry-derived fee exemption)
  *   - token blocklist admin + blocked-shield revert + USDC unblockable
- *   - remoteHookRouters pinning (admin)
- *   - multi-note cross-chain shield-in (recipient absorbs CCTP fee; fee notes
- *     at full value; single batched Shield event)
  *   - deployer-gated initialize (non-deployer revert)
  *   - reentrancy guard on shield (MaliciousReentrantToken)
  *
- * No vector needs a proof. The cross-chain and local unshield vectors ran under the pool's
- * testing-mode proof bypass and were dropped when testing mode was removed (#633); that behavior
- * is covered by the Foundry and Hardhat suites.
+ * No vector needs a proof. The pool is single-chain (#681), so the corpus has no cross-chain
+ * vectors. Unshield behavior is covered by the Foundry and Hardhat suites, since it needs proofs.
  *
  * Prerequisites: identical boot to the v1 corpus (see README.md), then:
  *   npx hardhat run scripts/contract-vectors/capture-v2.ts --network hub
@@ -34,10 +30,9 @@ import { ethers } from "hardhat";
 import { Interface } from "ethers";
 import * as path from "path";
 
-import { d32, npkFromSeed, toHex, writeJSON } from "./lib/util";
+import { toHex, writeJSON } from "./lib/util";
 import { Recorder } from "./lib/recorder";
 import { deployMock } from "./lib/mock-contracts";
-import { encodeBurnMessageV2, encodeMessageV2 } from "./lib/cctp-message";
 import { erc20Token, initPoseidon, makeShieldRequest } from "./lib/builders";
 
 const OUT_DIR = process.env.CAPTURE_OUT_DIR
@@ -45,13 +40,9 @@ const OUT_DIR = process.env.CAPTURE_OUT_DIR
   : path.join(__dirname, "..", "..", "test-foundry", "fixtures", "contract-vectors-v2");
 
 const ONE_USDC = 1_000_000n;
-const HUB_DOMAIN = 100;
-const CLIENT_DOMAIN = 101;
-const CLIENT_DOMAIN_B = 102;
-const CLIENT_POOL_DUMMY = "0x0000000000000000000000000000000000C11EA7";
 
 const BALANCE_TRACKED = (book: Record<string, string>) =>
-  (["POOL", "ALICE", "BOB", "CAROL", "TREASURY", "DEPLOYER", "HOOK_ROUTER"] as const)
+  (["POOL", "ALICE", "BOB", "CAROL", "TREASURY", "DEPLOYER"] as const)
     .filter((l) => book[l])
     .map((l) => [l, book[l]] as [string, string]);
 
@@ -73,22 +64,14 @@ async function main() {
     TREASURY: govDeployment.contracts.treasury,
     POOL: poolDeployment.contracts.privacyPool,
     VERIFIER_MODULE: poolDeployment.contracts.verifierModule,
-    HOOK_ROUTER: poolDeployment.contracts.hookRouter,
-    TOKEN_MESSENGER: poolDeployment.cctp.tokenMessenger,
-    MESSAGE_TRANSMITTER: poolDeployment.cctp.messageTransmitter,
     USDC: poolDeployment.cctp.usdc,
     FEE_MODULE: feeModuleDeployment.contracts.feeModuleProxy,
-    CLIENT_POOL: CLIENT_POOL_DUMMY,
   };
 
   const pool = await ethers.getContractAt("PrivacyPool", book.POOL);
   const usdc = await ethers.getContractAt("MockUSDCV2", book.USDC);
-  const transmitter = await ethers.getContractAt("MockMessageTransmitterV2", book.MESSAGE_TRANSMITTER);
-  const hookRouter = await ethers.getContractAt("CCTPHookRouter", book.HOOK_ROUTER);
 
   const poolIface = pool.interface as Interface;
-  const txIface = transmitter.interface as Interface;
-  const hookRouterIface = hookRouter.interface as Interface;
 
   await initPoseidon();
 
@@ -125,7 +108,7 @@ async function main() {
     outDir: OUT_DIR,
     pool,
     usdc,
-    decoders: [pool.interface, usdc.interface, transmitter.interface, hookRouter.interface],
+    decoders: [pool.interface, usdc.interface],
     addressBook: book,
     chainId,
     deployments: {
@@ -167,30 +150,7 @@ async function main() {
       postReads: [{ key: "pool.shieldFee", read: () => pool.shieldFee() }] }
   );
 
-  // ═══ 2. Remote pool + hook router wiring for cross-chain vectors ═══
-  await admin(
-    "v2-admin-set-remote-pool",
-    "Owner registers a remote pool on domain 101 (client chain).",
-    "setRemotePool", [CLIENT_DOMAIN, ethers.zeroPadValue(CLIENT_POOL_DUMMY, 32)],
-    { postReads: [{ key: `pool.remotePools[${CLIENT_DOMAIN}]`, read: () => pool.remotePools(CLIENT_DOMAIN) }] }
-  );
-
-  await admin(
-    "v2-admin-set-remote-hook-router",
-    "Owner pins the destinationCaller for domain 101 to the hub hook router bytes32 (D-16): outbound burns can only be delivered through the destination chain's CCTPHookRouter.",
-    "setRemoteHookRouter", [CLIENT_DOMAIN, ethers.zeroPadValue(book.HOOK_ROUTER, 32)],
-    { dependsOn: ["v2-admin-set-remote-pool"],
-      postReads: [{ key: `pool.remoteHookRouters[${CLIENT_DOMAIN}]`, read: () => pool.remoteHookRouters(CLIENT_DOMAIN) }] }
-  );
-
-  // Second remote pool WITHOUT a hook router (for the not-configured revert).
-  await admin(
-    "v2-admin-set-remote-pool-102",
-    "Owner registers a remote pool on domain 102 but deliberately leaves its remoteHookRouters entry unset.",
-    "setRemotePool", [CLIENT_DOMAIN_B, ethers.zeroPadValue(CLIENT_POOL_DUMMY, 32)]
-  );
-
-  // ═══ 3. Adapter registry privilege (D-18) ═══
+  // ═══ 2. Adapter registry privilege (D-18) ═══
   await recorder.capture({
     meta: {
       id: "v2-admin-set-adapter-registry",
@@ -221,7 +181,7 @@ async function main() {
       dependsOn: ["v2-admin-set-adapter-registry"] }
   );
 
-  // ═══ 4. Privilege-derived shields ═══
+  // ═══ 3. Privilege-derived shields ═══
   {
     const req = makeShieldRequest("v2-shield-privileged-adapter", erc20Token(book.USDC), 20n * ONE_USDC);
     await recorder.capture({
@@ -257,7 +217,7 @@ async function main() {
     });
   }
 
-  // ═══ 5. Token blocklist (D-18) ═══
+  // ═══ 4. Token blocklist (D-18) ═══
   await admin(
     "v2-admin-add-to-blocklist",
     "Owner blocklists the MOCK_PAUSE address (standing in for a token). Emits AddToBlocklist; blocked tokens cannot be SHIELDED but existing notes stay exitable.",
@@ -285,7 +245,7 @@ async function main() {
   }
   await admin(
     "v2-admin-block-usdc-revert",
-    "Blocking the pool's core USDC asset reverts — in-flight cross-chain shields must stay deliverable (D-18).",
+    "Blocking the pool's core USDC asset reverts — the owner's blocklist power can never stop USDC deposits (D-18, #369).",
     "addToBlocklist", [[book.USDC]],
     { expectRevert: true, expectReason: "PrivacyPool: cannot block USDC",
       dependsOn: ["v2-admin-add-to-blocklist"] }
@@ -298,110 +258,7 @@ async function main() {
       postReads: [{ key: `pool.tokenBlocklist[${mockPause.address}]`, read: () => pool.tokenBlocklist(mockPause.address) }] }
   );
 
-  // ═══ 6. Multi-note cross-chain shield-in (D-15) ═══
-  const shieldInMessageV2 = (
-    seed: string,
-    notes: { value: bigint; npk?: string; integrator?: string }[],
-    gross: bigint,
-    cctpFee: bigint,
-    finality: number
-  ) => {
-    const coder = ethers.AbiCoder.defaultAbiCoder();
-    const notesTuple = notes.map((n, i) => ({
-      npk: n.npk ?? npkFromSeed(`${seed}:n${i}`),
-      value: n.value,
-      encryptedBundle: [d32(`${seed}:eb${i}0`), d32(`${seed}:eb${i}1`), d32(`${seed}:eb${i}2`)],
-      shieldKey: d32(`${seed}:sk${i}`),
-      integrator: n.integrator ?? ethers.ZeroAddress,
-    }));
-    const shieldDataArray = coder.encode(
-      ["tuple(bytes32 npk, uint120 value, bytes32[3] encryptedBundle, bytes32 shieldKey, address integrator)[]"],
-      [notesTuple.map((t) => [t.npk, t.value, t.encryptedBundle, t.shieldKey, t.integrator])]
-    );
-    const hookData = coder.encode(["tuple(uint8 messageType, bytes data)"], [[0, shieldDataArray]]);
-    const body = encodeBurnMessageV2({
-      burnToken: book.USDC,
-      mintRecipient: book.POOL,
-      amount: gross,
-      messageSender: ethers.zeroPadValue(CLIENT_POOL_DUMMY, 32),
-      maxFee: cctpFee,
-      feeExecuted: cctpFee,
-      expirationBlock: 0n,
-      hookData,
-    });
-    return encodeMessageV2({
-      sourceDomain: CLIENT_DOMAIN,
-      destinationDomain: HUB_DOMAIN,
-      nonce: d32(`${seed}:nonce`),
-      sender: ethers.zeroPadValue(CLIENT_POOL_DUMMY, 32),
-      recipient: ethers.zeroPadValue(book.TOKEN_MESSENGER, 32),
-      destinationCaller: ethers.ZeroHash,
-      minFinalityThreshold: finality,
-      finalityThresholdExecuted: finality,
-      messageBody: body,
-    });
-  };
-
-  // Hook router wiring (same as v1 genesis vectors — the deploy scripts leave these unset).
-  await admin(
-    "v2-admin-set-hook-router",
-    "Owner wires the CCTPHookRouter into the pool (required for inbound cross-chain shields).",
-    "setHookRouter", [book.HOOK_ROUTER],
-    { postReads: [{ key: "pool.hookRouter", read: () => pool.hookRouter() }] }
-  );
-  await recorder.capture({
-    meta: {
-      id: "v2-cctp-set-mock-relayer",
-      category: "cctp-config",
-      description: "Mock-CCTP wiring: point the hub MockMessageTransmitterV2's relayer at the CCTPHookRouter so relayWithHook can call receiveMessage.",
-      dependsOn: ["v2-admin-set-hook-router"],
-    },
-    from: deployer, fromLabel: "DEPLOYER", to: book.MESSAGE_TRANSMITTER, toLabel: "MESSAGE_TRANSMITTER",
-    calldata: txIface.encodeFunctionData("setRelayer", [book.HOOK_ROUTER]),
-    decodedCall: { function: "setRelayer", args: { relayer: book.HOOK_ROUTER } },
-    balancesOf: balances(),
-  });
-
-  {
-    const message = shieldInMessageV2(
-      "v2-shieldin-multi-note",
-      [{ value: 500n * ONE_USDC }, { value: 5n * ONE_USDC }],
-      500n * ONE_USDC, 2n * ONE_USDC, 2000
-    );
-    await recorder.capture({
-      meta: {
-        id: "v2-shieldin-multi-note",
-        category: "shield-in",
-        description: "Multi-note cross-chain shield-in (D-15): 500 USDC gross, 2 USDC CCTP fee; note[0] (recipient) is credited 498-5=493, note[1] (relayer fee note) mints at full 5; ONE Shield event with both commitments.",
-        specRefs: ["§5.3", "§7.2"],
-        dependsOn: ["v2-admin-set-hook-router", "v2-cctp-set-mock-relayer"],
-        setup: ["MessageV2/BurnMessageV2 bytes fabricated off-chain per ICCTPV2.sol offsets (same bytes a client-chain MessageSent event would carry)"],
-      },
-      from: deployer, fromLabel: "DEPLOYER", to: book.HOOK_ROUTER, toLabel: "HOOK_ROUTER",
-      calldata: hookRouterIface.encodeFunctionData("relayWithHook", [message, "0x"]),
-      decodedCall: { function: "relayWithHook", args: { message, attestation: "0x" } },
-      balancesOf: balances(),
-    });
-  }
-  {
-    const message = shieldInMessageV2("v2-shieldin-no-notes-revert", [], ONE_USDC, 0n, 2000);
-    await recorder.capture({
-      meta: {
-        id: "v2-shieldin-no-notes-revert",
-        category: "shield-in",
-        description: "Empty ShieldData[] reverts (spec §7.2 step 2).",
-        specRefs: ["§7.2"],
-        dependsOn: ["v2-shieldin-multi-note"],
-      },
-      from: deployer, fromLabel: "DEPLOYER", to: book.HOOK_ROUTER, toLabel: "HOOK_ROUTER",
-      calldata: hookRouterIface.encodeFunctionData("relayWithHook", [message, "0x"]),
-      decodedCall: { function: "relayWithHook", args: { message, attestation: "0x" } },
-      expectRevert: true, expectReason: "ShieldModule: no shield notes",
-      balancesOf: balances(),
-    });
-  }
-
-  // ═══ 7. Deployer-gated initialize (D-18) ═══
+  // ═══ 5. Deployer-gated initialize (D-18) ═══
   {
     const freshFactory = await ethers.getContractFactory("PrivacyPool");
     // Deploy the fresh pool as a setupTx (creation tx) so replay reproduces it
@@ -425,15 +282,15 @@ async function main() {
       from: alice, fromLabel: "ALICE", to: freshAddr, toLabel: "FRESH_POOL",
       calldata: poolIface.encodeFunctionData("initialize", [
         deployer.address, deployer.address, deployer.address, deployer.address,
-        deployer.address, deployer.address, book.USDC, HUB_DOMAIN, deployer.address, deployer.address,
+        book.USDC, deployer.address, deployer.address,
       ]),
-      decodedCall: { function: "initialize", args: { note: "dummy module/tokenMessenger/transmitter/usdc/owner/treasury args — deployer check fires first" } },
+      decodedCall: { function: "initialize", args: { note: "dummy module/usdc/owner/treasury args — deployer check fires first" } },
       expectRevert: true, expectReason: "PrivacyPool: Only deployer",
       balancesOf: balances(),
     });
   }
 
-  // ═══ 8. Reentrancy guard (D-18) ═══
+  // ═══ 6. Reentrancy guard (D-18) ═══
   {
     await recorder.capture({
       meta: {
@@ -467,13 +324,12 @@ async function main() {
     generatedAt: new Date().toISOString(),
     generator: "scripts/contract-vectors/capture-v2.ts",
     network: {
-      name: "local fixturenet (Anvil hub chain, mock CCTP)",
+      name: "local fixturenet (Anvil hub chain)",
       chainId,
       rpc: "http://localhost:8545",
-      hubDomain: HUB_DOMAIN,
     },
     proofPolicy: {
-      summary: "No vector needs a proof. The unshield vectors, which ran under the pool's testing-mode proof bypass, were dropped when testing mode was removed (#633); their behavior is covered by the Foundry and Hardhat suites.",
+      summary: "No vector needs a proof. The pool is single-chain (#681); unshield behavior needs proofs and is covered by the Foundry and Hardhat suites.",
     },
     bootCommands: [
       "anvil --port 8545 --chain-id 31337 --block-time 1 --accounts 200",

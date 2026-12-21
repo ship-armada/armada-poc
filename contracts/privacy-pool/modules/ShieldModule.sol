@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
-// ABOUTME: Shield logic module for the privacy pool (local ERC20 shields and inbound
-// ABOUTME: cross-chain shields). Executes exclusively via delegatecall from the
-// ABOUTME: PrivacyPool router, so all state lives in the router's storage
-// ABOUTME: (see PrivacyPoolStorage).
+// ABOUTME: Shield logic module for the privacy pool (ERC20 shields). Executes exclusively
+// ABOUTME: via delegatecall from the PrivacyPool router, so all state lives in the
+// ABOUTME: router's storage (see PrivacyPoolStorage).
 pragma solidity ^0.8.17;
 
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -11,7 +10,6 @@ import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "../storage/PrivacyPoolStorage.sol";
 import "../interfaces/IShieldModule.sol";
 import "../interfaces/IMerkleModule.sol";
-import "../types/CCTPTypes.sol";
 import "../types/PoseidonLibs.sol";
 import "../../governance/IShieldPauseController.sol";
 import "../../governance/IArmadaGovernance.sol";
@@ -20,12 +18,8 @@ import "../../fees/IArmadaFeeModule.sol";
 /// @title ShieldModule
 /// @notice Entry-point logic for moving value into the pool's commitment tree
 ///         (behavior spec section 7).
-/// @dev Two flows converge on the same leaf-insertion path:
-///        1. Local shield — a user on this chain calls the router's `shield`, which
-///           delegatecalls here; tokens are pulled from the caller.
-///        2. Cross-chain shield-in — a CCTP burn on a client chain mints USDC to the
-///           pool and the router's message handler delegatecalls `processIncomingShield`;
-///           tokens are already in the pool's balance.
+/// @dev A user calls the router's `shield`, which delegatecalls here; tokens are pulled
+///      from the caller and the notes are inserted as one leaf batch.
 ///      Fee selection is three-way (spec section 7.3): privileged callers pay nothing;
 ///      otherwise the configured `feeModule` prices the shield; with no fee module the
 ///      flat `shieldFee` basis-point rate applies (spec section 2.4, modeled in the
@@ -87,150 +81,13 @@ contract ShieldModule is PrivacyPoolStorage, IShieldModule {
         lastEventBlock = block.number;
     }
 
-    /// @notice Processes a cross-chain shield-in after CCTP has minted USDC to the pool.
-    /// @dev Reached only from the router's CCTP message handlers. The payload carries one or
-    ///      more notes: index 0 is the recipient note (it alone absorbs the CCTP protocol fee), and
-    ///      any further notes (e.g. a relayer fee note) are allocated their full declared value.
-    ///      Every note, fee notes included, then pays the shield fee. All
-    ///      notes are inserted in one batch with a SINGLE Shield event, matching the local shield()
-    ///      event shape. Fees (if any) settle out of the pool's own balance, and the fee-exemption
-    ///      check inspects `msg.sender` — here the hook router or token messenger, which is
-    ///      normally not a registered adapter.
-    /// @param amount Net USDC amount minted to the pool (gross burn minus CCTP protocol fee).
-    /// @param datas Decoded shield notes from the CCTP hook data.
-    function processIncomingShield(uint256 amount, ShieldData[] calldata datas) external override onlyDelegatecall {
-        _requireShieldsNotPaused();
-
-        uint256 n = datas.length;
-        require(n > 0, "ShieldModule: no shield notes");
-
-        // Fee notes (index >= 1) are allocated their full declared value; the recipient note absorbs them
-        uint256 feeSum = 0;
-        for (uint256 i = 1; i < n; i++) {
-            feeSum += uint256(datas[i].value);
-        }
-        require(amount > feeSum, "ShieldModule: fee notes exceed received amount");
-
-        // Sanity: never credit the recipient more than the total declared gross burn
-        require(amount <= _sumDeclared(datas), "ShieldModule: Amount exceeds declared value");
-
-        // Build, fee-adjust and hash every note, then batch-insert with one Shield event
-        bytes32[] memory insertionLeaves = new bytes32[](n);
-        CommitmentPreimage[] memory commitments = new CommitmentPreimage[](n);
-        ShieldCiphertext[] memory shieldCiphertext = new ShieldCiphertext[](n);
-        uint256[] memory fees = new uint256[](n);
-
-        for (uint256 i = 0; i < n; i++) {
-            uint256 noteValue = i == 0 ? amount - feeSum : uint256(datas[i].value);
-            ShieldRequest memory request = _shieldRequestFromData(datas[i], noteValue);
-            _validateCommitmentPreimageMemory(request.preimage);
-            (CommitmentPreimage memory adjustedPreimage, uint256 fee) =
-                _applyShieldFee(request.preimage, datas[i].integrator);
-            commitments[i] = adjustedPreimage;
-            shieldCiphertext[i] = request.ciphertext;
-            fees[i] = fee;
-            insertionLeaves[i] = _hashCommitment(adjustedPreimage);
-        }
-
-        (uint256 insertionTreeNumber, uint256 insertionStartIndex) =
-            IMerkleModule(address(this)).getInsertionTreeNumberAndStartingIndex(n);
-        emit Shield(insertionTreeNumber, insertionStartIndex, commitments, shieldCiphertext, fees);
-        IMerkleModule(address(this)).insertLeaves(insertionLeaves);
-        lastEventBlock = block.number;
-    }
-
-    /// @dev Sum the declared (gross) values across all incoming shield notes.
-    function _sumDeclared(ShieldData[] calldata datas) internal pure returns (uint256 total) {
-        for (uint256 i = 0; i < datas.length; i++) {
-            total += uint256(datas[i].value);
-        }
-    }
-
-    /// @dev Build a USDC ShieldRequest from a CCTP ShieldData with an explicit
-    ///      (fee/CCTP-adjusted) value. Cross-chain value always arrives as USDC on this chain.
-    function _shieldRequestFromData(ShieldData calldata data, uint256 value)
-        internal
-        view
-        returns (ShieldRequest memory)
-    {
-        return ShieldRequest({
-            preimage: CommitmentPreimage({
-                npk: data.npk,
-                token: TokenData({tokenType: TokenType.ERC20, tokenAddress: usdc, tokenSubID: 0}),
-                value: uint120(value)
-            }),
-            ciphertext: ShieldCiphertext({
-                encryptedBundle: data.encryptedBundle,
-                shieldKey: data.shieldKey
-            })
-        });
-    }
-
-    /// @notice Applies the shield fee to a note whose tokens are ALREADY held by the pool
-    ///         (cross-chain CCTP mint — no pull). Transfers the fee out (protocol share to the
-    ///         treasury, integrator share to the integrator), records it, and returns the
-    ///         fee-adjusted preimage plus the total fee. Does NOT hash, insert, or emit —
-    ///         `processIncomingShield` batches those across all notes.
-    /// @param preimage The commitment preimage (gross value) to fee-adjust.
-    /// @param integrator Integrator credited for the fee split (zero address for none).
-    function _applyShieldFee(CommitmentPreimage memory preimage, address integrator)
-        internal
-        returns (CommitmentPreimage memory adjustedPreimage, uint256 fee)
-    {
-        adjustedPreimage = preimage;
-        fee = 0;
-
-        // Registered adapters bypass the fee (timelock-governed registry, not owner-set)
-        if (!_isPrivilegedShieldCaller(msg.sender)) {
-            if (feeModule != address(0)) {
-                // Fee module path: centralized fee calculation with integrator support
-                uint256 amount = uint256(preimage.value);
-                (uint256 armadaTake, uint256 integratorFee, uint256 totalFee) =
-                    IArmadaFeeModule(feeModule).calculateShieldFee(integrator, amount);
-                _requireValidFeeSplit(amount, integrator, armadaTake, integratorFee, totalFee);
-
-                adjustedPreimage.value = uint120(amount - totalFee);
-                fee = totalFee;
-
-                // Pay the protocol share to the treasury from the pool's balance
-                if (armadaTake > 0 && treasury != address(0)) {
-                    IERC20(usdc).safeTransfer(treasury, armadaTake);
-                }
-
-                // Pay the integrator share directly to the integrator
-                if (integratorFee > 0 && integrator != address(0)) {
-                    IERC20(usdc).safeTransfer(integrator, integratorFee);
-                }
-
-                // Record the fee in the fee module
-                IArmadaFeeModule(feeModule).recordShieldFee(
-                    preimage.token.tokenAddress,
-                    integrator,
-                    amount,
-                    armadaTake,
-                    integratorFee
-                );
-            } else if (shieldFee > 0) {
-                // Flat fee fallback path (used when feeModule == address(0))
-                (uint120 base, uint120 feeAmount) = _getFee(preimage.value, true, shieldFee);
-                adjustedPreimage.value = base;
-                fee = feeAmount;
-
-                // Pay the fee to the treasury from the pool's balance
-                if (feeAmount > 0 && treasury != address(0)) {
-                    IERC20(usdc).safeTransfer(treasury, feeAmount);
-                }
-            }
-        }
-    }
-
     // ══════════════════════════════════════════════════════════════════════════
     // INTERNAL HELPERS
     // ══════════════════════════════════════════════════════════════════════════
 
     /// @notice Validates a fee module's shield-fee split before any tokens move.
     /// @dev The pool deducts `totalFee` from the note but pays `armadaTake` and `integratorFee`
-    ///      separately (from its own balance on a shield-in), so an inconsistent split would pay
+    ///      separately, so an inconsistent split would pay
     ///      out other users' funds or charge fee that nobody receives. Requires the parts to sum to
     ///      the total, an integrator to exist for any integrator fee, and the total to be within
     ///      MAX_FEE_MODULE_SHIELD_FEE_BPS of `amount`.
@@ -277,21 +134,7 @@ contract ShieldModule is PrivacyPoolStorage, IShieldModule {
         }
     }
 
-    /// @notice Memory-struct variant of `_validateCommitmentPreimage` for the
-    ///         cross-chain path, where the request is constructed on-chain.
-    /// @param _note The commitment preimage to validate.
-    function _validateCommitmentPreimageMemory(CommitmentPreimage memory _note) internal view {
-        require(_note.value > 0, "ShieldModule: Invalid value");
-        require(!tokenBlocklist[_note.token.tokenAddress], "ShieldModule: Token blocked");
-        require(uint256(_note.npk) < SNARK_SCALAR_FIELD, "ShieldModule: Invalid npk");
-
-        // ERC721 notes must carry a value of exactly 1
-        if (_note.token.tokenType == TokenType.ERC721) {
-            require(_note.value == 1, "ShieldModule: Invalid NFT value");
-        }
-    }
-
-    /// @notice Pulls the tokens for a local shield and applies the fee (spec section 7.3).
+    /// @notice Pulls the tokens for a shield and applies the fee (spec section 7.3).
     /// @dev Every pull into the pool's own balance is balance-delta checked, which rejects
     ///      fee-on-transfer and rebasing tokens; the fee legs to treasury/integrator are
     ///      not delta-checked. Selects one of three branches, in order: privileged caller

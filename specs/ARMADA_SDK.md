@@ -8,6 +8,12 @@ replacement of the Railgun SDK stack (`@railgun-community/engine` 9.5.1, `wallet
 conclusions of the July 2026 SDK-usage analysis (branch `iskay/railgun-sdk-usage-analysis`) and the
 Claimable Shielded Payments brief, neither of which will necessarily be available later.
 
+> **Contract scope:** the pool is single-chain (#681). `atomicCrossChainUnshield`, the CCTP
+> `adaptParams` binding and the cross-chain shield path are archived at git tag
+> `pre-launch-scope-cut` (see `ARCHIVED.md`), so the SDK items that target them (the
+> `encodeCctpBinding` encoder and cross-chain shield variant in §4.6, the CCTP liveness check in
+> §4.7, the cross-chain lifecycle in §7) have no counterpart in the current contracts.
+
 ### Implementation readiness
 
 | Section | Status |

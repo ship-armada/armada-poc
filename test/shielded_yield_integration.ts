@@ -1,3 +1,5 @@
+// ABOUTME: Integration tests for the trustless lendAndShield / redeemAndShield flows via ArmadaYieldAdapter.
+// ABOUTME: Runs against the test-only PrivacyPoolProofBypass so the flows execute without SNARK proofs.
 /**
  * Shielded Yield Integration Tests
  *
@@ -28,7 +30,6 @@ import {
   TESTING_ARTIFACT_CONFIGS,
 } from "../lib/artifacts";
 
-const DOMAINS = { hub: 100 };
 const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 
 /**
@@ -72,8 +73,6 @@ const ZERO_BUNDLE: [string, string, string] = [ethers.ZeroHash, ethers.ZeroHash,
 
 describe("Shielded Yield (lendAndShield / redeemAndShield)", function () {
   let hubUsdc: Contract;
-  let hubTokenMessenger: Contract;
-  let hubMessageTransmitter: Contract;
   let privacyPool: Contract;
   let merkleModule: Contract;
   let verifierModule: Contract;
@@ -106,24 +105,9 @@ describe("Shielded Yield (lendAndShield / redeemAndShield)", function () {
     poseidon = await buildPoseidon();
     F = poseidon.F;
 
-    // Deploy hub chain (PrivacyPool + CCTP)
+    // Deploy USDC and the PrivacyPool
     const MockUSDCV2 = await ethers.getContractFactory("MockUSDCV2");
     hubUsdc = await MockUSDCV2.deploy("Mock USDC", "USDC");
-
-    const MockMessageTransmitterV2 = await ethers.getContractFactory("MockMessageTransmitterV2");
-    hubMessageTransmitter = await MockMessageTransmitterV2.deploy(
-      DOMAINS.hub,
-      await relayer.getAddress()
-    );
-
-    const MockTokenMessengerV2 = await ethers.getContractFactory("MockTokenMessengerV2");
-    hubTokenMessenger = await MockTokenMessengerV2.deploy(
-      await hubMessageTransmitter.getAddress(),
-      await hubUsdc.getAddress(),
-      DOMAINS.hub
-    );
-    await hubMessageTransmitter.setTokenMessenger(await hubTokenMessenger.getAddress());
-    await hubUsdc.addMinter(await hubTokenMessenger.getAddress());
 
     const poseidonT3Tx = await deployer.sendTransaction({
       data: poseidonBytecode.PoseidonT3.bytecode,
@@ -161,10 +145,7 @@ describe("Shielded Yield (lendAndShield / redeemAndShield)", function () {
       await transactModule.getAddress(),
       await merkleModule.getAddress(),
       await verifierModule.getAddress(),
-      await hubTokenMessenger.getAddress(),
-      await hubMessageTransmitter.getAddress(),
       await hubUsdc.getAddress(),
-      DOMAINS.hub,
       deployerAddress,
       deployerAddress
     );

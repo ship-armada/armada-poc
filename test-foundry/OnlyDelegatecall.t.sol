@@ -39,19 +39,6 @@ contract OnlyDelegatecallTest is Test {
         shieldModule.shield(requests, address(0));
     }
 
-    function test_shieldModule_processIncomingShield_revertsOnDirectCall() public {
-        ShieldData[] memory datas = new ShieldData[](1);
-        datas[0] = ShieldData({
-            npk: bytes32(0),
-            value: 100,
-            encryptedBundle: [bytes32(0), bytes32(0), bytes32(0)],
-            shieldKey: bytes32(0),
-            integrator: address(0)
-        });
-        vm.expectRevert(bytes(EXPECTED_REVERT));
-        shieldModule.processIncomingShield(100, datas);
-    }
-
     // ═══════════════════════════════════════════════════════════════════
     // TransactModule
     // ═══════════════════════════════════════════════════════════════════
@@ -60,51 +47,6 @@ contract OnlyDelegatecallTest is Test {
         Transaction[] memory txns = new Transaction[](0);
         vm.expectRevert(bytes(EXPECTED_REVERT));
         transactModule.transact(txns);
-    }
-
-    function test_transactModule_atomicCrossChainUnshield_revertsOnDirectCall() public {
-        // Build a minimal Transaction struct (will revert before validation)
-        bytes32[] memory nullifiers = new bytes32[](0);
-        bytes32[] memory commitments = new bytes32[](0);
-        CommitmentCiphertext[] memory ciphertext = new CommitmentCiphertext[](0);
-
-        BoundParams memory boundParams = BoundParams({
-            treeNumber: 0,
-            minGasPrice: 0,
-            unshield: UnshieldType.NORMAL,
-            chainID: 0,
-            adaptContract: address(0),
-            adaptParams: bytes32(0),
-            commitmentCiphertext: ciphertext
-        });
-
-        SnarkProof memory proof = SnarkProof({
-            a: G1Point(0, 0),
-            b: G2Point([uint256(0), 0], [uint256(0), 0]),
-            c: G1Point(0, 0)
-        });
-
-        CommitmentPreimage memory unshieldPreimage = CommitmentPreimage({
-            npk: bytes32(0),
-            token: TokenData({
-                tokenType: TokenType.ERC20,
-                tokenAddress: address(0),
-                tokenSubID: 0
-            }),
-            value: 0
-        });
-
-        Transaction memory txn = Transaction({
-            proof: proof,
-            merkleRoot: bytes32(0),
-            nullifiers: nullifiers,
-            commitments: commitments,
-            boundParams: boundParams,
-            unshieldPreimage: unshieldPreimage
-        });
-
-        vm.expectRevert(bytes(EXPECTED_REVERT));
-        transactModule.atomicCrossChainUnshield(txn, 1, address(1), 0, bytes32(0));
     }
 
     // ═══════════════════════════════════════════════════════════════════

@@ -24,6 +24,8 @@ import { loadDeployment } from "./deploy-utils";
 import { timelockBootstrapChecks, timelockUnexpectedRoleHolders } from "./verify-timelock";
 import { governorBootstrapChecks } from "./verify-governor";
 import { initialStewardChecks } from "./initial-steward";
+import { proofEnforcementCheck } from "./verify-proof-check";
+import { TESTING_ARTIFACT_CONFIGS } from "../lib/artifacts";
 import { LAUNCH2_GROUPS, resolveVerifyScope, verificationVerdict } from "./verify-scope";
 import {
   assertReservePostFunding, assertCreationProvenance, reserveConfigMismatch,
@@ -31,7 +33,6 @@ import {
 } from "./revenue-reserve";
 import {
   isLocal,
-  isCCTPReal,
   getNetworkConfig,
   getCCTPDeploymentFile,
   getPrivacyPoolDeploymentFile,
@@ -72,11 +73,6 @@ function fail(group: string, check: string, detail: string) {
 // Helpers
 // ============================================================================
 
-/** Pad an address to bytes32 (left-pad with zeros) */
-function addressToBytes32(addr: string): string {
-  return "0x" + addr.slice(2).toLowerCase().padStart(64, "0");
-}
-
 /**
  * Read an on-chain value and record PASS if it equals `expected`, FAIL otherwise (or if the
  * read throws). Strings compare case-insensitively (addresses); everything else by String().
@@ -110,17 +106,9 @@ async function checkSnarkVerification(poolManifest: any) {
   const poolAddr = poolManifest.contracts.privacyPool;
   const pool = await ethers.getContractAt("PrivacyPool", poolAddr);
 
-  // testingMode must be false
-  const testingMode = await pool.testingMode();
-  if (testingMode) {
-    fail(GROUP, "testingMode disabled", "testingMode is TRUE — proofs are NOT being verified");
-  } else {
-    pass(GROUP, "testingMode disabled");
-  }
-
-  // Verification keys loaded (must match TESTING_ARTIFACT_CONFIGS in lib/artifacts.ts)
-  const configs = [[1,1], [1,2], [2,2], [2,3], [8,4]];
-  for (const [n, c] of configs) {
+  // Verification keys loaded: every shape the deploy registers (TESTING_ARTIFACT_CONFIGS is the
+  // list loadVerificationKeys iterates at deploy time).
+  for (const { nullifiers: n, commitments: c } of TESTING_ARTIFACT_CONFIGS) {
     try {
       const vk = await pool.getVerificationKey(n, c);
       if (vk.alpha1.x !== 0n) {
@@ -133,6 +121,10 @@ async function checkSnarkVerification(poolManifest: any) {
     }
   }
 
+  // Proofs are actually verified: the pool is not the test-only bypass and rejects an all-zero proof.
+  const row = await proofEnforcementCheck(poolAddr);
+  results.push({ group: GROUP, ...row });
+
   // Shield fee
   try {
     const shieldFee = await pool.shieldFee();
@@ -143,51 +135,6 @@ async function checkSnarkVerification(poolManifest: any) {
     }
   } catch {
     fail(GROUP, "Shield fee = 50 bps", "Error reading shieldFee");
-  }
-}
-
-// ============================================================================
-// Check Group 2: CCTP Wiring
-// ============================================================================
-
-async function checkCCTPWiring(hubCCTP: any) {
-  const GROUP = "CCTP Wiring";
-
-  // Real Circle CCTP V2 contracts (CCTP_MODE=real) don't expose the mock-only `minters`
-  // mapping on USDC or the `tokenMessenger()` view on MessageTransmitter. The wiring is
-  // managed by Circle, not us, so there's nothing meaningful for this script to assert.
-  if (isCCTPReal()) {
-    pass(GROUP, "TokenMessenger ↔ USDC wiring (managed by Circle, real CCTP)");
-    pass(GROUP, "MessageTransmitter → TokenMessenger link (managed by Circle, real CCTP)");
-    return;
-  }
-
-  const usdc = await ethers.getContractAt("MockUSDCV2", hubCCTP.contracts.usdc);
-  const tokenMessengerAddr = hubCCTP.contracts.tokenMessenger;
-
-  // TokenMessenger is minter on USDC (MockUSDCV2 uses `minters` public mapping)
-  try {
-    const isMinter = await usdc.minters(tokenMessengerAddr);
-    if (isMinter) {
-      pass(GROUP, "TokenMessenger is USDC minter");
-    } else {
-      fail(GROUP, "TokenMessenger is USDC minter", "TokenMessenger not authorized as minter");
-    }
-  } catch {
-    fail(GROUP, "TokenMessenger is USDC minter", "Error checking minter role");
-  }
-
-  // MessageTransmitter has tokenMessenger set
-  try {
-    const mt = await ethers.getContractAt("MockMessageTransmitterV2", hubCCTP.contracts.messageTransmitter);
-    const tmOnMT = await mt.tokenMessenger();
-    if (tmOnMT.toLowerCase() === tokenMessengerAddr.toLowerCase()) {
-      pass(GROUP, "MessageTransmitter → TokenMessenger link");
-    } else {
-      fail(GROUP, "MessageTransmitter → TokenMessenger link", `Expected ${tokenMessengerAddr}, got ${tmOnMT}`);
-    }
-  } catch {
-    fail(GROUP, "MessageTransmitter → TokenMessenger link", "Error reading tokenMessenger from MessageTransmitter");
   }
 }
 
@@ -204,46 +151,6 @@ async function checkPrivacyPoolWiring(
   const GROUP = "Privacy Pool Wiring";
   const poolAddr = hubPoolManifest.contracts.privacyPool;
   const pool = await ethers.getContractAt("PrivacyPool", poolAddr);
-
-  // Check client pool linking
-  for (const client of getNetworkConfig().clients) {
-    const role = client.role;
-    const clientFile = getPrivacyPoolDeploymentFile(role);
-    const clientManifest = loadDeployment(clientFile);
-    if (!clientManifest) {
-      warn(GROUP, `Remote pool (${role})`, `${clientFile} not found`);
-      continue;
-    }
-
-    const clientDomain = clientManifest.domain;
-    const clientPoolAddr = clientManifest.contracts.privacyPoolClient;
-    const expectedBytes32 = addressToBytes32(clientPoolAddr);
-
-    try {
-      const registered = await pool.remotePools(clientDomain);
-      if (registered.toLowerCase() === expectedBytes32) {
-        pass(GROUP, `Remote pool (${role}) domain=${clientDomain}`);
-      } else {
-        fail(GROUP, `Remote pool (${role}) domain=${clientDomain}`,
-          `Expected ${expectedBytes32}, got ${registered}`);
-      }
-    } catch {
-      fail(GROUP, `Remote pool (${role}) domain=${clientDomain}`, "Error reading remotePools");
-    }
-  }
-
-  // Hook router
-  try {
-    const hookRouter = await pool.hookRouter();
-    if (hookRouter.toLowerCase() === hubPoolManifest.contracts.hookRouter.toLowerCase()) {
-      pass(GROUP, "Hook router set");
-    } else {
-      fail(GROUP, "Hook router set",
-        `Expected ${hubPoolManifest.contracts.hookRouter}, got ${hookRouter}`);
-    }
-  } catch {
-    fail(GROUP, "Hook router set", "Error reading hookRouter");
-  }
 
   // Shield pause controller
   if (govManifest?.contracts?.shieldPauseController) {
@@ -903,7 +810,7 @@ async function main() {
   const suffix = config.env === "local" ? "" : `-${config.env}Hub`;
   const feeFile = getFeeModuleDeploymentFile();
 
-  const hubCCTP = loadOrWarn("CCTP Wiring", hubCCTPFile);
+  const hubCCTP = loadOrWarn("Treasury Config", hubCCTPFile);
   // A Launch 1 run does not load the Launch 2 manifests, so their groups never run.
   const hubPool = launch1 ? null : loadOrWarn("SNARK Verification", hubPoolFile);
   const govManifest = loadOrWarn("Governance Wiring", govFile);
@@ -914,10 +821,6 @@ async function main() {
   // Run check groups (each group only runs if its prerequisite manifests exist)
   if (hubPool) {
     await checkSnarkVerification(hubPool);
-  }
-
-  if (hubCCTP) {
-    await checkCCTPWiring(hubCCTP);
   }
 
   if (hubPool) {

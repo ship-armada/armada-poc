@@ -1,5 +1,5 @@
 // ABOUTME: Test-only ERC20 whose transfer/transferFrom re-enter the PrivacyPool, to exercise the
-// ABOUTME: nonReentrant guard on shield / transact / atomicCrossChainUnshield (#369).
+// ABOUTME: nonReentrant guard on shield / transact (#369).
 
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.17;
@@ -16,7 +16,7 @@ import {ShieldRequest, Transaction} from "../privacy-pool/types/PoolTypes.sol";
  */
 contract MaliciousReentrantToken is ERC20 {
     address public pool;
-    uint8 public target; // 0 = off, 1 = shield, 2 = transact, 3 = atomicCrossChainUnshield
+    uint8 public target; // 0 = off, 1 = shield, 2 = transact
     bool private _attacking;
 
     constructor() ERC20("Malicious", "EVIL") {}
@@ -37,9 +37,6 @@ contract MaliciousReentrantToken is ERC20 {
             IPrivacyPool(pool).shield(new ShieldRequest[](0), address(0));
         } else if (target == 2) {
             IPrivacyPool(pool).transact(new Transaction[](0));
-        } else if (target == 3) {
-            Transaction memory dummy;
-            IPrivacyPool(pool).atomicCrossChainUnshield(dummy, 1, address(1), 0, bytes32(0));
         }
         _attacking = false;
     }

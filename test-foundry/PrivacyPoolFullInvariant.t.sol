@@ -11,7 +11,6 @@ import "../contracts/privacy-pool/modules/VerifierModule.sol";
 import "../contracts/privacy-pool/interfaces/IPrivacyPool.sol";
 import "../contracts/privacy-pool/storage/PrivacyPoolStorage.sol";
 import "../contracts/cctp/MockUSDCV2.sol";
-import "../contracts/cctp/MockCCTPV2.sol";
 import "./helpers/PoseidonLinker.sol";
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -186,8 +185,6 @@ contract PrivacyPoolFullInvariantTest is Test, PoseidonLinker {
     MerkleModule public merkleModule;
     VerifierModule public verifierModule;
     MockUSDCV2 public usdc;
-    MockTokenMessengerV2 public tokenMessenger;
-    MockMessageTransmitterV2 public messageTransmitter;
     PrivacyPoolFullHandler public handler;
 
     address public treasury;
@@ -207,12 +204,6 @@ contract PrivacyPoolFullInvariantTest is Test, PoseidonLinker {
         // Deploy tokens
         usdc = new MockUSDCV2("Mock USDC", "USDC");
 
-        // Deploy CCTP mocks (circular dependency: messenger needs transmitter address)
-        // Deploy transmitter first with a placeholder, then messenger, then link them
-        messageTransmitter = new MockMessageTransmitterV2(0, address(this)); // localDomain=0, relayer=this
-        tokenMessenger = new MockTokenMessengerV2(address(messageTransmitter), address(usdc), 0); // localDomain=0
-        messageTransmitter.setTokenMessenger(address(tokenMessenger));
-
         // Deploy modules
         shieldModule = new ShieldModule();
         transactModule = new TransactModule();
@@ -226,10 +217,7 @@ contract PrivacyPoolFullInvariantTest is Test, PoseidonLinker {
             address(transactModule),
             address(merkleModule),
             address(verifierModule),
-            address(tokenMessenger),
-            address(messageTransmitter),
             address(usdc),
-            0, // localDomain
             owner,
             payable(treasury)
         );

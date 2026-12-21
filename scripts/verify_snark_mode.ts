@@ -1,9 +1,11 @@
+// ABOUTME: Reports which verification keys the deployed PrivacyPool has registered, and checks that
+// ABOUTME: it really verifies proofs by calling verify() with an all-zero proof (see verify-proof-check.ts).
 /**
  * Verify SNARK Verification Mode
  *
- * Quick script to check that SNARK verification is enabled on the deployed PrivacyPool and that its
- * verification keys are registered. Current contracts cannot skip verification (#633); the
- * testingMode() check still flags older deployments that had the switch on.
+ * Quick script to check that SNARK verification is enforced on the deployed PrivacyPool and that its
+ * verification keys are registered. The pool has no verification switch (#633), so enforcement is
+ * checked behaviourally: an all-zero proof must be rejected. Exits non-zero if it is accepted.
  *
  * Usage:
  *   npx hardhat run scripts/verify_snark_mode.ts --network hub
@@ -14,6 +16,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { getNetworkConfig } from "../config/networks";
 import { TESTING_ARTIFACT_CONFIGS } from "../lib/artifacts";
+import { proofEnforcementCheck } from "./verify-proof-check";
 
 async function main() {
   console.log("=== Verifying SNARK Verification Mode ===\n");
@@ -41,24 +44,7 @@ async function main() {
   // Get contract instance
   const privacyPool = await ethers.getContractAt("PrivacyPool", privacyPoolAddress);
 
-  // Check testingMode
-  const testingMode = await privacyPool.testingMode();
-
-  console.log("\n--- Results ---");
-  console.log("testingMode():", testingMode);
-
-  if (testingMode) {
-    console.log("\n⚠️  WARNING: Testing mode is ENABLED");
-    console.log("   SNARK proofs are NOT being verified!");
-    console.log("   This should only be used for debugging.");
-    console.log("\n   This deployment predates the removal of testing mode (#633); current");
-    console.log("   contracts have no switch. Redeploy the pool from current contracts.");
-  } else {
-    console.log("\n✓ SNARK verification is ENABLED");
-    console.log("  All transaction proofs will be cryptographically verified.");
-  }
-
-  // Also check if verification keys are loaded
+  // Check which verification keys are loaded
   console.log("\n--- Verification Keys Check ---");
 
   // Check every shape the deploy registers. TESTING_ARTIFACT_CONFIGS is the single source of
@@ -92,11 +78,22 @@ async function main() {
     console.log("  ✓ All expected shapes registered");
   }
 
+  // Check that proofs are actually verified: the pool is not the test-only bypass and rejects an
+  // all-zero proof for a shape whose key is loaded.
+  console.log("\n--- Proof Verification Check ---");
+  const row = await proofEnforcementCheck(privacyPoolAddress);
+  if (row.status === "PASS") {
+    console.log(`  ✓ SNARK verification is ENFORCED (${row.detail})`);
+  } else {
+    console.log(`  ✗ ${row.detail}`);
+    process.exitCode = 1;
+  }
+
   console.log("\n=== Verification Complete ===");
 }
 
 main()
-  .then(() => process.exit(0))
+  .then(() => process.exit(process.exitCode ?? 0))
   .catch((error) => {
     console.error(error);
     process.exit(1);

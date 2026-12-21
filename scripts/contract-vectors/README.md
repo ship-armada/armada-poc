@@ -8,7 +8,7 @@ old-vs-new and comparing events / state / reverts / gas.
 Output corpus: `test-foundry/fixtures/contract-vectors/` (one JSON per vector +
 `manifest.json`).
 
-## Boot (fresh local fixturenet — hub chain only, mock CCTP)
+## Boot (fresh local fixturenet — hub chain only)
 
 **Time pinning matters for replay.** The corpus is time-dependent: the
 gasless-wrapper vector carries an EIP-2612 permit whose deadline is capture
@@ -42,11 +42,11 @@ npm run deploy:fee-module      # wires ArmadaFeeModule into the pool
 ```
 
 Sepolia is never touched: all commands run against `localhost:8545`
-(`DEPLOY_ENV=local`, `CCTP_MODE=mock`). Client chains are not deployed;
-cross-chain shield-in messages are fabricated off-chain byte-for-byte per
-`contracts/cctp/ICCTPV2.sol` (same bytes a client-chain `MessageSent` event
-would carry) and injected through the hub's real `CCTPHookRouter` →
-`MockMessageTransmitterV2` → `PrivacyPool` handler path.
+(`DEPLOY_ENV=local`, `CCTP_MODE=mock`). The pool is single-chain, so no client
+chains are deployed, and `deploy:cctp:hub` deploys only the mock USDC. The v1
+corpus's cross-chain shield-in vectors (`shieldin-*`) were fabricated off-chain
+and injected through the hub's `CCTPHookRouter`, which is archived with the rest
+of the cross-chain design at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`).
 
 ## Capture
 
@@ -66,13 +66,21 @@ calldata, events and state transitions.
 Single-deployment assertion mode — re-sends each vector's calldata and compares
 recorded vs actual status / events / post-state reads:
 
+It replays the v2 corpus by default (see below); set `REPLAY_FIXTURES_DIR` to replay another one.
+Pin the fixturenet clock to the replayed corpus: boot Anvil as above, but read `generatedAt` from
+`contract-vectors-v2/manifest.json` for the default corpus.
+
 ```bash
 # Full replay against a FRESH fixturenet (boot as above, do NOT run capture).
 # NOTE: Hardhat v2 rejects `--flag` passthrough (HH305) — use the env vars:
 REPLAY_ALL=1 REPLAY_GENESIS=1 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
 
 # Single vector (deployment must already be at that vector's pre-state):
-REPLAY_IDS=transact-2x2 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
+REPLAY_IDS=v2-admin-set-adapter-registry npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
+
+# The v1 corpus (historical; diverges by design, see below):
+REPLAY_FIXTURES_DIR=test-foundry/fixtures/contract-vectors \
+REPLAY_ALL=1 REPLAY_GENESIS=1 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
 ```
 
 `--genesis` replicates the capture-time setup exactly (deploys the two capture
@@ -83,10 +91,9 @@ address-book substitution (see TODOs in `replay-check.ts`).
 ## Post-drift v2 corpus
 
 `test-foundry/fixtures/contract-vectors-v2/` (captured by `capture-v2.ts`) covers the
-behavioral surface main absorbed after the v1 corpus (deviation register D-15..D-18):
-registry-derived shield-fee exemption, token blocklist admin, remoteHookRouters pinning,
-multi-note cross-chain shield-in, destination-bound atomic unshield, deployer-gated
-initialize, and the reentrancy guard. It was first captured from a fixturenet deployed from
+behavioral surface main absorbed after the v1 corpus (deviation register D-15..D-18) that
+the single-chain pool keeps: registry-derived shield-fee exemption, token blocklist admin,
+deployer-gated initialize, and the reentrancy guard. It has 11 vectors. It was first captured from a fixturenet deployed from
 the pre-rewrite contracts and replayed 24/24 against the rewritten contracts.
 
 It was re-captured on 2026-10-14 from `main` @ `1f416cff` (the rewritten contracts, before
@@ -127,14 +134,20 @@ the `HookRouterSet` / `ShieldFeeSet` events. `v2-admin-set-hook-router` now reco
 and the PrivacyPool creation bytecode in `v2-initialize-nondeployer-revert` changed. No addresses
 moved; apart from block-derived fields (`lastEventBlock`, hashes, gas), nothing else changed.
 
+It was re-captured on 2026-12-21 for #681, which made the pool single-chain. Seven cross-chain
+vectors went: `v2-admin-set-remote-pool`, `v2-admin-set-remote-pool-102`,
+`v2-admin-set-remote-hook-router`, `v2-admin-set-hook-router`, `v2-cctp-set-mock-relayer`,
+`v2-shieldin-multi-note` and `v2-shieldin-no-notes-revert`. The surface they covered is archived
+at git tag `pre-launch-scope-cut`. The remaining 11 vectors record the single-chain pool.
+
 CI (`.github/workflows/ci.yml`, job `golden-vector-replay`) replays the full v2 corpus and, on a
-separate fresh fixturenet, one vector selected by `REPLAY_IDS`, on every PR. The v1 corpus is not
+separate fresh fixturenet, one vector selected by `REPLAY_IDS` (`v2-admin-set-adapter-registry`),
+on every PR. The v1 corpus is not
 in CI: it intentionally diverges on the D-15/D-16/D-18 surface (see below).
 
-Replay the v2 corpus:
+Replay the v2 corpus (the default):
 
 ```bash
-REPLAY_FIXTURES_DIR=test-foundry/fixtures/contract-vectors-v2 \
 REPLAY_ALL=1 REPLAY_GENESIS=1 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
 ```
 
@@ -174,7 +187,7 @@ Each `<id>.json` records:
 |---|---|
 | `tx.calldata` | full calldata hex (+ `decodedCall` with named args) |
 | `setup` / `setupTxs` | human-readable prerequisites + executable setup txs (mock flag flips) |
-| `requiresImpersonation` | address-book label when the sender has no key (HOOK_ROUTER handler calls) |
+| `requiresImpersonation` | address-book label when the sender has no key (v1: HOOK_ROUTER handler calls) |
 | `preState` / `postState` | spec §12 invariant reads: `treeNumber`, `nextLeafIndex`, `merkleRoot`, `lastEventBlock`, `rootHistory[...]`, `nullifiers[...]`, USDC balances of pool/users/treasury/relayer/wrapper, admin config slots |
 | `result.events` | ordered logs: address, topics, data, logIndex + decoded name/args |
 | `result.returnData` / `result.revert` | return data hex, or exact revert reason string / Panic code + raw data |
@@ -219,13 +232,13 @@ Compiled at capture time with the repo's bundled solc from inline sources
 
 - `setTestingMode` emitted `TestingModeSet` **twice** per call (OQ-8) — see
   `admin-set-testing-mode-true.json` (v1; the function was removed in #633).
-- The hub deploy scripts do NOT call `setHookRouter` (set-once since #641, so the capture's
-  one call is the only one allowed) or configure the mock
-  transmitter's relayer; the capture records both as vectors
+- v1 only (the cross-chain surface is archived at git tag `pre-launch-scope-cut`): the
+  archived hub deploy scripts did not call `setHookRouter` (set-once, #641) or configure the
+  mock transmitter's relayer, so the capture records both as vectors
   (`admin-set-hook-router`, `cctp-set-mock-relayer`).
-- Cross-chain shield-in pays shield fees out of the pool's own USDC balance
-  (spec §7.2 note) — visible in `shieldin-*.json` (pool delta < minted amount).
-- `atomicCrossChainUnshield` returns `nonce = 0` (returnData captured) and the
+- v1 only: cross-chain shield-in pays shield fees out of the pool's own USDC balance
+  (archived spec §7.2) — visible in `shieldin-*.json` (pool delta < minted amount).
+- v1 only: `atomicCrossChainUnshield` returns `nonce = 0` (returnData captured) and the
   mock emits two `Approval`/`Transfer` pairs (approve + pull-and-burn).
 - Malformed fee module (`totalFee > amount`) surfaces as `Panic(0x11)`
   bubbled verbatim; a reverting fee module bubbles its reason string verbatim

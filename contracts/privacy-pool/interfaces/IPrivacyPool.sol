@@ -2,35 +2,25 @@
 pragma solidity ^0.8.17;
 
 import "../types/PoolTypes.sol";
-import "../../cctp/ICCTPV2.sol";
 
 /**
  * @title IPrivacyPool
- * @notice Interface for the Hub PrivacyPool contract
- * @dev Main entry point for privacy pool operations on the Hub chain
+ * @notice Interface for the PrivacyPool contract
+ * @dev Main entry point for privacy pool operations
  */
-interface IPrivacyPool is IMessageHandlerV2 {
+interface IPrivacyPool {
     // ══════════════════════════════════════════════════════════════════════════
     // EVENTS
     // ══════════════════════════════════════════════════════════════════════════
 
-    /// @notice Emitted when a remote pool address is configured
-    event RemotePoolSet(uint32 indexed domain, bytes32 poolAddress);
-    event RemoteHookRouterSet(uint32 indexed domain, bytes32 routerAddress);
     event AddToBlocklist(address indexed token);
     event RemoveFromBlocklist(address indexed token);
-
-    /// @notice Emitted when default finality threshold is changed
-    event DefaultFinalityThresholdSet(uint32 threshold);
 
     /// @notice Emitted when shield pause controller contract is set
     event ShieldPauseContractSet(address indexed shieldPauseContract);
 
     /// @notice Emitted when fee module is set
     event FeeModuleSet(address indexed feeModule);
-
-    /// @notice Emitted when the CCTP hook router is set (set-once, issue #641)
-    event HookRouterSet(address indexed hookRouter);
 
     /// @notice Emitted when the flat shield fee (emergency flat-fee mode, D-24) is set
     event ShieldFeeSet(uint120 feeBps);
@@ -54,10 +44,7 @@ interface IPrivacyPool is IMessageHandlerV2 {
      * @param _transactModule Address of TransactModule implementation
      * @param _merkleModule Address of MerkleModule implementation
      * @param _verifierModule Address of VerifierModule implementation
-     * @param _tokenMessenger CCTP TokenMessenger address
-     * @param _messageTransmitter CCTP MessageTransmitter address
      * @param _usdc USDC token address
-     * @param _localDomain This chain's CCTP domain ID
      * @param _owner Contract owner
      * @param _treasury Address to receive protocol fees (immutable after init)
      */
@@ -66,10 +53,7 @@ interface IPrivacyPool is IMessageHandlerV2 {
         address _transactModule,
         address _merkleModule,
         address _verifierModule,
-        address _tokenMessenger,
-        address _messageTransmitter,
         address _usdc,
-        uint32 _localDomain,
         address _owner,
         address payable _treasury
     ) external;
@@ -79,7 +63,7 @@ interface IPrivacyPool is IMessageHandlerV2 {
     // ══════════════════════════════════════════════════════════════════════════
 
     /**
-     * @notice Shield tokens into the privacy pool (local, same chain)
+     * @notice Shield tokens into the privacy pool
      * @param _shieldRequests Array of shield requests
      * @param integrator Integrator address for fee split (address(0) for no integrator)
      */
@@ -91,43 +75,9 @@ interface IPrivacyPool is IMessageHandlerV2 {
      */
     function transact(Transaction[] calldata _transactions) external;
 
-    /**
-     * @notice Atomic cross-chain unshield to a client chain
-     * @param _transaction Transaction with unshield proof
-     * @param destinationDomain Target client chain's CCTP domain
-     * @param finalRecipient Address to receive USDC on client chain
-     * @param maxFee Maximum CCTP relayer fee in USDC raw units (deducted from burn amount at protocol level, 0 = no fee)
-     * @param uniqueNonce Opaque per-tx marker echoed into the CCTP hookData for off-chain delivery matching (issue #287)
-     * @return nonce CCTP message nonce
-     * @dev The CCTP destinationCaller is pinned to remoteHookRouters[destinationDomain] at the contract
-     *      level (see setRemoteHookRouter) — it is not caller-supplied.
-     */
-    function atomicCrossChainUnshield(
-        Transaction calldata _transaction,
-        uint32 destinationDomain,
-        address finalRecipient,
-        uint256 maxFee,
-        bytes32 uniqueNonce
-    ) external returns (uint64 nonce);
-
     // ══════════════════════════════════════════════════════════════════════════
     // ADMIN FUNCTIONS
     // ══════════════════════════════════════════════════════════════════════════
-
-    /**
-     * @notice Set the address of a remote PrivacyPool/Client
-     * @param domain CCTP domain ID of the remote chain
-     * @param poolAddress Address of the remote contract (as bytes32)
-     */
-    function setRemotePool(uint32 domain, bytes32 poolAddress) external;
-
-    /**
-     * @notice Set the CCTP hook router on a remote (destination) domain, pinned as the outbound
-     *         unshield destinationCaller for that domain
-     * @param domain CCTP domain ID of the remote chain
-     * @param routerAddress Address of the remote CCTPHookRouter (as bytes32)
-     */
-    function setRemoteHookRouter(uint32 domain, bytes32 routerAddress) external;
 
     /**
      * @notice Add tokens to the shield blocklist (governance kill-switch). Cannot block USDC.
@@ -186,18 +136,6 @@ interface IPrivacyPool is IMessageHandlerV2 {
      */
     function setFeeModule(address _feeModule) external;
 
-    /**
-     * @notice Set the CCTP Hook Router address
-     * @param _hookRouter Address of the CCTPHookRouter contract
-     */
-    function setHookRouter(address _hookRouter) external;
-
-    /**
-     * @notice Set the default finality threshold for outbound CCTP burns
-     * @param _threshold Finality threshold (FAST=1000 or STANDARD=2000)
-     */
-    function setDefaultFinalityThreshold(uint32 _threshold) external;
-
-    // Note: View functions (merkleRoot, treeNumber, nullifiers, rootHistory, remotePools)
+    // Note: View functions (merkleRoot, treeNumber, nullifiers, rootHistory)
     // are implemented via public storage variables in PrivacyPoolStorage
 }

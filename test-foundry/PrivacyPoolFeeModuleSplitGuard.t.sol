@@ -16,8 +16,6 @@ import "../contracts/test/ConfigurableFeeModule.sol";
 import "./helpers/PoseidonLinker.sol";
 
 contract PrivacyPoolFeeModuleSplitGuardTest is Test, PoseidonLinker {
-    uint32 internal constant CLIENT_DOMAIN = 1;
-    bytes32 internal constant CLIENT_POOL = bytes32(uint256(0xC11E));
     address internal constant TREASURY = address(0x7EA5);
     address internal constant INTEGRATOR = address(0x1D7E);
     // Other users' funds already held by the pool, which a bad split must never reach.
@@ -41,15 +39,10 @@ contract PrivacyPoolFeeModuleSplitGuardTest is Test, PoseidonLinker {
             address(new TransactModule()),
             address(new MerkleModule()),
             address(new VerifierModule()),
-            address(0x7E55), // tokenMessenger (unused: this test is the hook router)
-            address(0x7A45), // messageTransmitter (unused here)
             address(usdc),
-            0,               // localDomain
             address(this),   // owner
             payable(TREASURY)
         );
-        pool.setHookRouter(address(this));
-        pool.setRemotePool(CLIENT_DOMAIN, CLIENT_POOL);
         feeModule = new ConfigurableFeeModule();
         pool.setFeeModule(address(feeModule));
         usdc.mint(address(pool), OTHER_USERS_USDC);
@@ -81,52 +74,11 @@ contract PrivacyPoolFeeModuleSplitGuardTest is Test, PoseidonLinker {
         vm.stopPrank();
     }
 
-    /// @dev Cross-chain shield-in of AMOUNT USDC: CCTP has already minted it to the pool, and this
-    ///      test (the configured hook router) delivers the burn message. A non-empty
-    ///      `expectedRevert` is armed immediately before the delivery.
-    function _shieldIn(address integrator, bytes memory expectedRevert) internal {
-        usdc.mint(address(pool), AMOUNT);
-        ShieldData[] memory notes = new ShieldData[](1);
-        notes[0] = ShieldData({
-            npk: bytes32(uint256(1234)),
-            value: AMOUNT,
-            encryptedBundle: [bytes32(0), bytes32(0), bytes32(0)],
-            shieldKey: bytes32(0),
-            integrator: integrator
-        });
-        bytes memory body = BurnMessageV2.encode(
-            MessageV2.addressToBytes32(address(usdc)),
-            MessageV2.addressToBytes32(address(pool)),
-            AMOUNT,
-            CLIENT_POOL,
-            0, // maxFee
-            0, // feeExecuted
-            0, // expirationBlock
-            CCTPPayloadLib.encodeShield(notes)
-        );
-        if (expectedRevert.length > 0) vm.expectRevert(expectedRevert);
-        pool.handleReceiveFinalizedMessage(CLIENT_DOMAIN, bytes32(0), 2000, body);
-    }
-
-    function _shield(bool inbound, address integrator, bytes memory expectedRevert) internal {
-        if (inbound) _shieldIn(integrator, expectedRevert);
-        else _shieldLocal(integrator, expectedRevert);
-    }
-
     // ── inconsistent split ──────────────────────────────────────────────────
 
     /// @notice WHY: the pool deducts `totalFee` from the note but pays `armadaTake` and
-    ///         `integratorFee` separately. On a shield-in it pays them from its own balance, so a
-    ///         module reporting a zero total but a large integrator fee would hand other users'
-    ///         USDC to the integrator. The pool must reject the split before paying anything.
-    function test_shieldIn_rejectsPartsExceedingTotal() public {
-        feeModule.setSplit(0, 500_000e6, 0);
-        _shieldIn(INTEGRATOR, bytes("ShieldModule: inconsistent fee split"));
-        assertEq(usdc.balanceOf(INTEGRATOR), 0);
-    }
-
-    /// @notice WHY: same split on a local shield. There the parts are pulled from the shielder's
-    ///         allowance, so a bad module could take more than the fee it reports.
+    ///         `integratorFee` separately, pulled from the shielder's allowance, so a module
+    ///         reporting parts above its total could take more than the fee it reports.
     function test_localShield_rejectsPartsExceedingTotal() public {
         feeModule.setSplit(0, 100e6, 0);
         _shieldLocal(INTEGRATOR, bytes("ShieldModule: inconsistent fee split"));
@@ -136,16 +88,15 @@ contract PrivacyPoolFeeModuleSplitGuardTest is Test, PoseidonLinker {
     ///         nobody receives, silently burning the user's value into pool surplus.
     function test_rejectsTotalExceedingParts() public {
         feeModule.setSplit(1e6, 0, 5e6);
-        _shieldIn(address(0), bytes("ShieldModule: inconsistent fee split"));
         _shieldLocal(address(0), bytes("ShieldModule: inconsistent fee split"));
     }
 
-    /// @notice WHY: any split whose parts don't sum to the total is rejected on both paths,
-    ///         not just the hand-picked cases above.
-    function testFuzz_rejectsAnyInconsistentSplit(uint96 take, uint96 integratorFee, uint96 total, bool inbound) public {
+    /// @notice WHY: any split whose parts don't sum to the total is rejected, not just the
+    ///         hand-picked cases above.
+    function testFuzz_rejectsAnyInconsistentSplit(uint96 take, uint96 integratorFee, uint96 total) public {
         vm.assume(uint256(take) + uint256(integratorFee) != uint256(total));
         feeModule.setSplit(take, integratorFee, total);
-        _shield(inbound, INTEGRATOR, bytes("ShieldModule: inconsistent fee split"));
+        _shieldLocal(INTEGRATOR, bytes("ShieldModule: inconsistent fee split"));
     }
 
     // ── integrator fee without an integrator ────────────────────────────────
@@ -154,7 +105,6 @@ contract PrivacyPoolFeeModuleSplitGuardTest is Test, PoseidonLinker {
     ///         integrator fee would be deducted from the note and paid to nobody.
     function test_rejectsIntegratorFeeWithoutIntegrator() public {
         feeModule.setSplit(0, 10e6, 10e6);
-        _shieldIn(address(0), bytes("ShieldModule: integrator fee without integrator"));
         _shieldLocal(address(0), bytes("ShieldModule: integrator fee without integrator"));
     }
 
@@ -166,7 +116,6 @@ contract PrivacyPoolFeeModuleSplitGuardTest is Test, PoseidonLinker {
     function test_rejectsTotalAboveCap() public {
         uint256 total = (uint256(AMOUNT) * CAP_BPS) / 10000 + 1;
         feeModule.setSplit(total, 0, total);
-        _shieldIn(address(0), bytes("ShieldModule: fee module fee too high"));
         _shieldLocal(address(0), bytes("ShieldModule: fee module fee too high"));
     }
 
@@ -177,22 +126,17 @@ contract PrivacyPoolFeeModuleSplitGuardTest is Test, PoseidonLinker {
         uint256 take = (uint256(AMOUNT) * 1000) / 10000;
         feeModule.setSplit(take, total - take, total);
 
-        _shieldIn(INTEGRATOR, "");
+        _shieldLocal(INTEGRATOR, "");
         assertEq(usdc.balanceOf(TREASURY), take);
         assertEq(usdc.balanceOf(INTEGRATOR), total - take);
         assertEq(usdc.balanceOf(address(pool)), OTHER_USERS_USDC + AMOUNT - total);
-
-        _shieldLocal(INTEGRATOR, "");
-        assertEq(usdc.balanceOf(TREASURY), 2 * take);
-        assertEq(usdc.balanceOf(INTEGRATOR), 2 * (total - take));
-        assertEq(usdc.balanceOf(address(pool)), OTHER_USERS_USDC + 2 * (AMOUNT - total));
     }
 
     // ── real fee module ─────────────────────────────────────────────────────
 
     /// @notice WHY: the guard must never reject the shipped ArmadaFeeModule. At its highest
     ///         settings (10% take, a registered integrator at the 5% maximum) its split is
-    ///         consistent and exactly at the cap, on both shield paths.
+    ///         consistent and exactly at the cap.
     function test_realFeeModuleAtMaximumSettingsPasses() public {
         ArmadaFeeModule impl = new ArmadaFeeModule();
         ArmadaFeeModule real = ArmadaFeeModule(address(new ERC1967Proxy(
@@ -209,8 +153,7 @@ contract PrivacyPoolFeeModuleSplitGuardTest is Test, PoseidonLinker {
         pool.setFeeModule(address(real));
 
         uint256 total = (uint256(AMOUNT) * CAP_BPS) / 10000;
-        _shieldIn(INTEGRATOR, "");
         _shieldLocal(INTEGRATOR, "");
-        assertEq(usdc.balanceOf(TREASURY) + usdc.balanceOf(INTEGRATOR), 2 * total);
+        assertEq(usdc.balanceOf(TREASURY) + usdc.balanceOf(INTEGRATOR), total);
     }
 }

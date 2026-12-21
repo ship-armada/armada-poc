@@ -1,29 +1,28 @@
+// ABOUTME: Sepolia smoke test for the single-chain privacy pool: reads the deployed hub pool's
+// ABOUTME: state, then optionally shields 1 USDC and checks the Merkle root and fee split.
 /**
  * Sepolia Smoke Test
  *
- * Validates deployed contracts on Sepolia testnet by running through
- * the core flows with real USDC:
+ * Validates the deployed hub pool on Sepolia testnet with real USDC:
  *
- *   1. Contract connectivity — reads state from all deployed contracts
+ *   1. Contract connectivity — reads state from the hub PrivacyPool and USDC
  *   2. Hub shield — approve USDC → shield → verify Merkle root changes
- *   3. Cross-chain shield (Client A → Hub) — burn USDC on Base Sepolia via CCTP
- *      (requires relayer to complete the hub-side)
+ *
+ * Proof enforcement is not checked here; run `npm run verify:snark` for that.
  *
  * Prerequisites:
  *   - source config/sepolia.env
  *   - Deployer funded with testnet USDC (https://faucet.circle.com/)
- *   - Deployer funded with ETH on Ethereum Sepolia (for hub tests)
- *   - Deployer funded with ETH on Base Sepolia (for cross-chain tests)
+ *   - Deployer funded with ETH on Ethereum Sepolia
  *
  * Usage:
  *   npm run test:sepolia                    # Run all checks
  *   npm run test:sepolia -- --check         # Read-only checks only (no USDC needed)
  *   npm run test:sepolia -- --shield        # Hub shield test
- *   npm run test:sepolia -- --cross-chain   # Cross-chain shield test
  */
 
 import { ethers } from "ethers";
-import { getNetworkConfig, getPrivacyPoolDeploymentFile } from "../config/networks";
+import { getNetworkConfig } from "../config/networks";
 import { loadDeployment } from "./deploy-utils";
 
 // ============================================================================
@@ -44,19 +43,8 @@ const PRIVACY_POOL_ABI = [
   "function merkleRoot() view returns (bytes32)",
   "function shieldFee() view returns (uint256)",
   "function treasury() view returns (address)",
-  "function testingMode() view returns (bool)",
-  "function localDomain() view returns (uint32)",
-  "function remotePools(uint32) view returns (bytes32)",
   "function getVerificationKey(uint256 nullifiers, uint256 commitments) view returns (tuple(string artifactsIPFSHash, tuple(uint256 x, uint256 y) alpha1, tuple(uint256[2] x, uint256[2] y) beta2, tuple(uint256[2] x, uint256[2] y) gamma2, tuple(uint256[2] x, uint256[2] y) delta2, tuple(uint256 x, uint256 y)[] ic))",
   "function shield(tuple(tuple(bytes32 npk, tuple(uint8 tokenType, address tokenAddress, uint256 tokenSubID) token, uint120 value) preimage, tuple(bytes32[3] encryptedBundle, bytes32 shieldKey) ciphertext)[] _shieldRequests, address integrator) external",
-];
-
-const PRIVACY_POOL_CLIENT_ABI = [
-  "function owner() view returns (address)",
-  "function localDomain() view returns (uint32)",
-  "function hubDomain() view returns (uint32)",
-  "function hubPool() view returns (bytes32)",
-  "function crossChainShield(uint256 amount, uint256 maxFee, uint32 minFinalityThreshold, bytes32 npk, bytes32[3] encryptedBundle, bytes32 shieldKey, address integrator) external returns (uint64)",
 ];
 
 // ============================================================================
@@ -120,7 +108,6 @@ async function testConnectivity(config: ReturnType<typeof getNetworkConfig>) {
   console.log("=".repeat(60));
 
   const hubProvider = new ethers.JsonRpcProvider(config.hub.rpc);
-  const clientAProvider = new ethers.JsonRpcProvider(config.clients[0].rpc);
 
   // Hub chain
   console.log("\n  Hub (Ethereum Sepolia):");
@@ -132,21 +119,18 @@ async function testConnectivity(config: ReturnType<typeof getNetworkConfig>) {
 
   try {
     const owner = await hubPool.owner();
-    const domain = await hubPool.localDomain();
     const treeNum = await hubPool.treeNumber();
     const merkleRoot = await hubPool.merkleRoot();
     const shieldFee = await hubPool.shieldFee();
     const treasury = await hubPool.treasury();
-    const testingMode = await hubPool.testingMode();
     const usdcSymbol = await hubUsdc.symbol();
     const usdcDecimals = await hubUsdc.decimals();
 
     passed(`PrivacyPool at ${hubDeployment.contracts.privacyPool}`);
     info(`Owner: ${owner}`);
-    info(`Domain: ${domain}, Tree: ${treeNum}, Shield fee: ${shieldFee} bps`);
+    info(`Tree: ${treeNum}, Shield fee: ${shieldFee} bps`);
     info(`Treasury: ${treasury}`);
     info(`Merkle root: ${merkleRoot}`);
-    info(`Testing mode: ${testingMode}`);
     passed(`USDC: ${usdcSymbol} (${usdcDecimals} decimals)`);
 
     // Check verification keys loaded
@@ -176,70 +160,9 @@ async function testConnectivity(config: ReturnType<typeof getNetworkConfig>) {
     if (vkAllLoaded) {
       passed(`Verification keys loaded: ${vkResults.join(", ")}`);
     }
-
-    // Check authorized spoke clients (Hub's remotePools mapping)
-    const remotePoolA = await hubPool.remotePools(config.clients[0].cctpDomain);
-    if (remotePoolA !== ethers.ZeroHash) {
-      passed(`Client A authorized on Hub (domain ${config.clients[0].cctpDomain}): ${remotePoolA}`);
-    } else {
-      failed(`Client A not authorized on Hub (domain ${config.clients[0].cctpDomain})`);
-    }
-
-    const remotePoolB = await hubPool.remotePools(config.clients[1].cctpDomain);
-    if (remotePoolB !== ethers.ZeroHash) {
-      passed(`Client B authorized on Hub (domain ${config.clients[1].cctpDomain}): ${remotePoolB}`);
-    } else {
-      info(`Client B not authorized on Hub (domain ${config.clients[1].cctpDomain})`);
-    }
   } catch (e: any) {
     failed(`Hub contract calls failed: ${e.message}`);
     return false;
-  }
-
-  // Client A chain
-  console.log("\n  Client A (Base Sepolia):");
-  const clientDeployment = loadDeployment(getPrivacyPoolDeploymentFile("client1"));
-  if (!clientDeployment) { failed("Client A deployment not found"); return false; }
-
-  const clientPool = new ethers.Contract(clientDeployment.contracts.privacyPoolClient, PRIVACY_POOL_CLIENT_ABI, clientAProvider);
-
-  try {
-    const owner = await clientPool.owner();
-    const domain = await clientPool.localDomain();
-    const hubDomain = await clientPool.hubDomain();
-    const hubPoolAddr = await clientPool.hubPool();
-
-    passed(`PrivacyPoolClient at ${clientDeployment.contracts.privacyPoolClient}`);
-    info(`Owner: ${owner}`);
-    info(`Domain: ${domain}, Hub domain: ${hubDomain}`);
-    info(`Hub pool: ${hubPoolAddr}`);
-  } catch (e: any) {
-    failed(`Client A contract calls failed: ${e.message}`);
-    return false;
-  }
-
-  // Client B chain
-  console.log("\n  Client B (Arbitrum Sepolia):");
-  const clientBDeployment = loadDeployment(getPrivacyPoolDeploymentFile("client2"));
-  if (!clientBDeployment) {
-    info("Client B deployment not found (skipped)");
-  } else {
-    const clientBProvider = new ethers.JsonRpcProvider(config.clients[1].rpc);
-    const clientBPool = new ethers.Contract(clientBDeployment.contracts.privacyPoolClient, PRIVACY_POOL_CLIENT_ABI, clientBProvider);
-
-    try {
-      const owner = await clientBPool.owner();
-      const domain = await clientBPool.localDomain();
-      const hubDomain = await clientBPool.hubDomain();
-      const hubPoolAddr = await clientBPool.hubPool();
-
-      passed(`PrivacyPoolClient at ${clientBDeployment.contracts.privacyPoolClient}`);
-      info(`Owner: ${owner}`);
-      info(`Domain: ${domain}, Hub domain: ${hubDomain}`);
-      info(`Hub pool: ${hubPoolAddr}`);
-    } catch (e: any) {
-      failed(`Client B contract calls failed: ${e.message}`);
-    }
   }
 
   // Deployer balances
@@ -252,23 +175,8 @@ async function testConnectivity(config: ReturnType<typeof getNetworkConfig>) {
   info(`Hub ETH:  ${ethers.formatEther(hubEth)}`);
   info(`Hub USDC: ${formatUsdc(BigInt(hubUsdcBal))}`);
 
-  const clientAUsdc = new ethers.Contract(clientDeployment.cctp.usdc, ERC20_ABI, clientAProvider);
-  const clientAEth = await clientAProvider.getBalance(deployerAddress);
-  const clientAUsdcBal = await clientAUsdc.balanceOf(deployerAddress);
-  info(`Client A ETH:  ${ethers.formatEther(clientAEth)}`);
-  info(`Client A USDC: ${formatUsdc(BigInt(clientAUsdcBal))}`);
-
-  if (clientBDeployment) {
-    const clientBProvider = new ethers.JsonRpcProvider(config.clients[1].rpc);
-    const clientBUsdc = new ethers.Contract(clientBDeployment.cctp.usdc, ERC20_ABI, clientBProvider);
-    const clientBEth = await clientBProvider.getBalance(deployerAddress);
-    const clientBUsdcBal = await clientBUsdc.balanceOf(deployerAddress);
-    info(`Client B ETH:  ${ethers.formatEther(clientBEth)}`);
-    info(`Client B USDC: ${formatUsdc(BigInt(clientBUsdcBal))}`);
-  }
-
-  if (hubUsdcBal === 0n && clientAUsdcBal === 0n) {
-    console.log("\n  ⚠  No USDC on either chain. Get testnet USDC from https://faucet.circle.com/");
+  if (hubUsdcBal === 0n) {
+    console.log("\n  ⚠  No USDC on the hub. Get testnet USDC from https://faucet.circle.com/");
   }
 
   return true;
@@ -398,97 +306,6 @@ async function testHubShield(config: ReturnType<typeof getNetworkConfig>, amount
 }
 
 // ============================================================================
-// Test: Cross-Chain Shield (Client A → Hub)
-// ============================================================================
-
-async function testCrossChainShield(config: ReturnType<typeof getNetworkConfig>, amount: bigint) {
-  console.log("\n" + "=".repeat(60));
-  console.log("  CHECK 3: Cross-Chain Shield (Base Sepolia → Ethereum Sepolia)");
-  console.log("=".repeat(60));
-
-  const clientAProvider = new ethers.JsonRpcProvider(config.clients[0].rpc);
-  const signer = new ethers.Wallet(config.deployerPrivateKey, clientAProvider);
-  const deployerAddress = signer.address;
-
-  const clientDeployment = loadDeployment(getPrivacyPoolDeploymentFile("client1"));
-  if (!clientDeployment) { failed("Client A deployment not found"); return false; }
-
-  const clientAddress = clientDeployment.contracts.privacyPoolClient;
-  const usdcAddress = clientDeployment.cctp.usdc;
-
-  const usdc = new ethers.Contract(usdcAddress, ERC20_ABI, signer);
-  const client = new ethers.Contract(clientAddress, PRIVACY_POOL_CLIENT_ABI, signer);
-
-  // Check balance
-  const balance = BigInt(await usdc.balanceOf(deployerAddress));
-  info(`Base Sepolia USDC balance: ${formatUsdc(balance)}`);
-  if (balance < amount) {
-    failed(`Insufficient USDC on Base Sepolia. Need ${formatUsdc(amount)}, have ${formatUsdc(balance)}`);
-    info("Get testnet USDC from https://faucet.circle.com/ (select Base Sepolia)");
-    return false;
-  }
-
-  // Cross-chain shield params
-  const MAX_FEE = ethers.parseUnits("0", 6); // 0 fee for testing (CCTP testnet doesn't charge)
-  const rawNpk = BigInt(ethers.keccak256(ethers.toUtf8Bytes(`sepolia-xchain-${Date.now()}`)));
-  const validNpk = rawNpk % SNARK_SCALAR_FIELD;
-  const npk = ethers.zeroPadValue(ethers.toBeHex(validNpk), 32);
-  const encryptedBundle: [string, string, string] = [
-    ethers.keccak256(ethers.toUtf8Bytes("xchain-enc1")),
-    ethers.keccak256(ethers.toUtf8Bytes("xchain-enc2")),
-    ethers.keccak256(ethers.toUtf8Bytes("xchain-enc3")),
-  ];
-  const shieldKey = ethers.keccak256(ethers.toUtf8Bytes("xchain-shield-key"));
-
-  // Approve
-  console.log("\n  Step 1: Approve USDC on Base Sepolia...");
-  const fees = await getFeeOverrides(clientAProvider);
-  info(`Gas: maxFee=${ethers.formatUnits(fees.maxFeePerGas, "gwei")} gwei, tip=${ethers.formatUnits(fees.maxPriorityFeePerGas, "gwei")} gwei`);
-  const approveTx = await usdc.approve(clientAddress, amount, fees);
-  info(`Tx: ${approveTx.hash}`);
-  await waitForTx(approveTx);
-  passed("USDC approved");
-
-  // Cross-chain shield
-  console.log("  Step 2: Cross-chain shield...");
-  const fees2 = await getFeeOverrides(clientAProvider, 500000); // cross-chain shield: CCTP burn + message send
-  const shieldTx = await client.crossChainShield(
-    amount,
-    MAX_FEE,
-    0, // minFinalityThreshold: 0 → contract resolves to STANDARD
-    npk,
-    encryptedBundle,
-    shieldKey,
-    ethers.ZeroAddress, // integrator: none
-    fees2
-  );
-  info(`Tx: ${shieldTx.hash}`);
-  const receipt = await waitForTx(shieldTx);
-  passed(`Cross-chain shield initiated in block ${receipt.blockNumber}`);
-
-  // Verify USDC was burned
-  const balanceAfter = BigInt(await usdc.balanceOf(deployerAddress));
-  const spent = balance - balanceAfter;
-  if (spent === amount) {
-    passed(`${formatUsdc(amount)} USDC burned on Base Sepolia`);
-  } else {
-    failed(`Expected to burn ${formatUsdc(amount)}, actual: ${formatUsdc(spent)}`);
-  }
-
-  console.log("\n  Step 3: Wait for relay...");
-  info("CCTP message sent. The relayer will:");
-  info("  1. Detect the MessageSent event on Base Sepolia");
-  info("  2. Poll Iris API for attestation (~20s fast finality)");
-  info("  3. Relay to Hub (Ethereum Sepolia)");
-  info("  4. Hub PrivacyPool will shield and insert commitment");
-  info("");
-  info("Run the relayer: npm run relayer:sepolia");
-  info("Then check the Hub merkle root to verify completion.");
-
-  return true;
-}
-
-// ============================================================================
 // Main
 // ============================================================================
 
@@ -504,18 +321,14 @@ async function main() {
   const args = process.argv.slice(2);
   const checkOnly = args.includes("--check");
   const doShield = args.includes("--shield");
-  const doCrossChain = args.includes("--cross-chain");
-  const runAll = !checkOnly && !doShield && !doCrossChain;
+  const runAll = !checkOnly && !doShield;
 
   const SHIELD_AMOUNT = ethers.parseUnits("1", 6); // 1 USDC
-  const CROSS_CHAIN_AMOUNT = ethers.parseUnits("1", 6); // 1 USDC
 
   console.log("=".repeat(60));
   console.log("  SEPOLIA SMOKE TEST");
   console.log("=".repeat(60));
-  console.log(`  Hub:      ${config.hub.name} (${config.hub.rpc})`);
-  console.log(`  Client A: ${config.clients[0].name} (${config.clients[0].rpc})`);
-  console.log(`  Client B: ${config.clients[1].name} (${config.clients[1].rpc})`);
+  console.log(`  Hub: ${config.hub.name} (${config.hub.rpc})`);
 
   // Always run connectivity check
   const connected = await testConnectivity(config);
@@ -525,18 +338,13 @@ async function main() {
   }
 
   if (checkOnly) {
-    console.log("\n✓ Connectivity check passed. Use --shield or --cross-chain to run transactions.");
+    console.log("\n✓ Connectivity check passed. Use --shield to run the shield transaction.");
     process.exit(0);
   }
 
   // Hub shield
   if (runAll || doShield) {
     await testHubShield(config, SHIELD_AMOUNT);
-  }
-
-  // Cross-chain shield
-  if (runAll || doCrossChain) {
-    await testCrossChainShield(config, CROSS_CHAIN_AMOUNT);
   }
 
   console.log("\n" + "=".repeat(60));

@@ -1,11 +1,10 @@
-// ABOUTME: Two-step ownership transfer for PrivacyPool and PrivacyPoolClient (#349).
+// ABOUTME: Two-step ownership transfer for PrivacyPool (#349).
 // ABOUTME: The owner proposes a new owner, who must accept before any admin power moves.
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.17;
 
 import "forge-std/Test.sol";
 import "../contracts/privacy-pool/PrivacyPool.sol";
-import "../contracts/privacy-pool/PrivacyPoolClient.sol";
 import "../contracts/privacy-pool/modules/ShieldModule.sol";
 import "../contracts/privacy-pool/modules/TransactModule.sol";
 import "../contracts/privacy-pool/modules/MerkleModule.sol";
@@ -33,7 +32,7 @@ abstract contract OwnershipTransferTests is Test {
     /// @dev Calls an owner-only setter as `caller`; returns whether it succeeded.
     function _callAdminSetter(address caller) internal virtual returns (bool);
 
-    /// @dev Revert string prefix ("PrivacyPool" or "PrivacyPoolClient").
+    /// @dev Revert string prefix ("PrivacyPool").
     function _prefix() internal pure virtual returns (string memory);
 
     /// @notice WHY: a one-step transfer to a mistyped address would lose the pool's admin keys
@@ -124,10 +123,7 @@ contract PrivacyPoolOwnershipTest is OwnershipTransferTests, PoseidonLinker {
             address(new TransactModule()),
             address(new MerkleModule()),
             address(new VerifierModule()),
-            address(0x7E55),  // tokenMessenger (unused here)
-            address(0x7A45),  // messageTransmitter (unused here)
             address(0x05DC),  // usdc (unused here)
-            0,                // localDomain
             address(this),    // owner
             payable(address(0xFEE))
         );
@@ -150,39 +146,8 @@ contract PrivacyPoolOwnershipTest is OwnershipTransferTests, PoseidonLinker {
     ///         storage through delegatecall, so every existing variable must keep its slot.
     function test_pendingOwnerDoesNotShiftExistingStorage() public {
         pool.transferOwnership(newOwner);
-        // owner + initialized share slot 56; adapterRegistry is slot 62; pendingOwner is slot 63.
-        assertEq(address(uint160(uint256(vm.load(address(pool), bytes32(uint256(56)))))), address(this), "owner slot");
-        assertEq(address(uint160(uint256(vm.load(address(pool), bytes32(uint256(63)))))), newOwner, "pendingOwner slot");
-    }
-}
-
-/// @title PrivacyPoolClient ownership transfer
-contract PrivacyPoolClientOwnershipTest is OwnershipTransferTests {
-    PrivacyPoolClient internal client;
-
-    function setUp() public {
-        client = new PrivacyPoolClient();
-        client.initialize(
-            address(0x7E55), // tokenMessenger (unused here)
-            address(0x7A45), // messageTransmitter (unused here)
-            address(0x05DC), // usdc (unused here)
-            1,               // localDomain
-            0,               // hubDomain
-            bytes32(uint256(0xB0B0)), // hubPool
-            address(this)    // owner
-        );
-    }
-
-    function _target() internal view override returns (IOwnable2Step) {
-        return IOwnable2Step(address(client));
-    }
-
-    function _callAdminSetter(address caller) internal override returns (bool ok) {
-        vm.prank(caller);
-        (ok,) = address(client).call(abi.encodeCall(PrivacyPoolClient.setDefaultFinalityThreshold, (uint32(1000))));
-    }
-
-    function _prefix() internal pure override returns (string memory) {
-        return "PrivacyPoolClient";
+        // owner + initialized share slot 53; adapterRegistry is slot 57; pendingOwner is slot 58.
+        assertEq(address(uint160(uint256(vm.load(address(pool), bytes32(uint256(53)))))), address(this), "owner slot");
+        assertEq(address(uint160(uint256(vm.load(address(pool), bytes32(uint256(58)))))), newOwner, "pendingOwner slot");
     }
 }

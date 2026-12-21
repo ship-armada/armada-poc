@@ -1,6 +1,6 @@
 # Armada
 
-**Cross-chain privacy with shielded yield** — an in-house ZK shielded pool combined with Circle's CCTP for cross-chain USDC bridging and DeFi yield integration.
+**Privacy with shielded yield** — an in-house ZK shielded pool with DeFi yield integration. The pool is single-chain; the cross-chain (CCTP) design is archived at git tag `pre-launch-scope-cut` (see [`ARCHIVED.md`](ARCHIVED.md)).
 
 The project is transitioning from POC to production and ships in two launches:
 
@@ -59,46 +59,48 @@ Use the **Debug** page in the app to get test USDC and ETH from the faucet.
 
 ## What This Demonstrates
 
-Cross-chain privacy flows using real ZK cryptography:
+Privacy flows using real ZK cryptography:
 
 | Flow | Description |
 |------|-------------|
-| **Shield** | Deposit USDC on any chain → Bridge to hub → Create shielded commitment |
+| **Shield** | Deposit USDC on the hub → Create shielded commitment |
 | **Transfer** | Move value privately within the shielded pool (ZK proof) |
-| **Unshield** | ZK proof to withdraw → Bridge back to any chain → Receive USDC |
+| **Unshield** | ZK proof to withdraw → Receive USDC |
 | **Shielded Lend** | Deposit shielded USDC into yield vault → Receive shielded ayUSDC |
 | **Shielded Withdraw** | Redeem shielded ayUSDC → Receive shielded USDC + yield |
 
 ### Architecture
 
 ```
-Client Chain A/B                          Hub Chain
-┌──────────────────────┐                 ┌────────────────────────────────┐
-│                      │                 │                                │
-│  User USDC ─────────────── CCTP ──────▶│  PrivacyPool                   │
-│                      │                 │  ┌────────────────────────┐    │
-│  PrivacyPoolClient   │                 │  │ Poseidon Merkle Tree   │    │
-│                      │                 │  │ Groth16 Verification   │    │
-│                      │                 │  │ Shielded Commitments   │    │
-│                      │                 │  └────────────────────────┘    │
-│                      │                 │           │                    │
-│                      │                 │     Transfer (private)         │
-│                      │                 │           │                    │
-│                      │                 │     ┌─────▼─────────────┐     │
-│                      │                 │     │ ArmadaYieldAdapter │     │
-│                      │                 │     └─────┬─────────────┘     │
-│                      │                 │           │                    │
-│                      │                 │  ┌────────▼────────┐           │
-│                      │                 │  │ ArmadaYieldVault │           │
-│                      │                 │  │ (ayUSDC shares)  │           │
-│                      │                 │  └────────┬────────┘           │
-│                      │                 │           │                    │
-│                      │                 │     MockAaveSpoke              │
-│                      │                 │     (Yield Source)             │
-│                      │                 │           │                    │
-│  User USDC ◀─────────────── CCTP ─────│  Unshield                      │
-│                      │                 │                                │
-└──────────────────────┘                 └────────────────────────────────┘
+Hub Chain
+┌────────────────────────────────┐
+│                                │
+│  User USDC ── Shield ─────────▶│
+│                                │
+│  PrivacyPool                   │
+│  ┌────────────────────────┐    │
+│  │ Poseidon Merkle Tree   │    │
+│  │ Groth16 Verification   │    │
+│  │ Shielded Commitments   │    │
+│  └────────────────────────┘    │
+│           │                    │
+│     Transfer (private)         │
+│           │                    │
+│     ┌─────▼──────────────┐     │
+│     │ ArmadaYieldAdapter │     │
+│     └─────┬──────────────┘     │
+│           │                    │
+│  ┌────────▼─────────┐          │
+│  │ ArmadaYieldVault │          │
+│  │ (ayUSDC shares)  │          │
+│  └────────┬─────────┘          │
+│           │                    │
+│     MockAaveSpoke              │
+│     (Yield Source)             │
+│                                │
+│  User USDC ◀── Unshield ───────│
+│                                │
+└────────────────────────────────┘
 ```
 
 ## Shielded Yield
@@ -177,15 +179,13 @@ poc/
 │   ├── privacy-pool/       # Hub chain shielded pool
 │   │   ├── PrivacyPool.sol
 │   │   └── modules/        # Modular pool components
-│   ├── client/             # Client chain contracts
-│   │   └── PrivacyPoolClient.sol
 │   ├── yield/              # Yield vault contracts
 │   │   ├── ArmadaYieldVault.sol
 │   │   ├── ArmadaYieldAdapter.sol
 │   │   └── MockAaveSpoke.sol
 │   ├── governance/         # Governance, treasury, crowdfund, revenue contracts
 │   ├── fees/               # ArmadaFeeModule (volume tiers, integrators)
-│   ├── MockUSDC.sol        # CCTP simulation (burn/mint)
+│   ├── cctp/MockUSDCV2.sol # Local USDC mock (EIP-2612 permit)
 │   └── Faucet.sol          # Test token faucet
 ├── crowdfund-ui/           # Crowdfund committer + admin apps (Launch 1)
 ├── governance-ui/          # Standalone governance proposal builder

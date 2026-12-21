@@ -5,6 +5,8 @@
 behavior spec and the new implementation. Provenance details for consensus-critical
 constants are maintained in a private appendix (kept outside the public repo).
 
+> **Note:** this register is historical; its entries are kept as written. The pool is single-chain since #681, so the CCTP / cross-chain deviations (D-10, D-15, D-16, D-20, D-22, D-25, and the cross-chain parts of D-12, D-18, D-21, D-23, D-27 and D-28) refer to code that is archived at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`). Slot numbers cited in the entries are those of the archived layout; the current layout is in main-spec §4.
+
 
 ## A. Consensus-critical constants
 

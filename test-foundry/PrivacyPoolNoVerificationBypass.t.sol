@@ -26,10 +26,7 @@ contract PrivacyPoolNoVerificationBypassTest is Test, PoseidonLinker {
             address(new TransactModule()),
             address(new MerkleModule()),
             address(new VerifierModule()),
-            address(0x7E55), // tokenMessenger (unused here)
-            address(0x7A45), // messageTransmitter (unused here)
             address(0x05DC), // usdc (unused here)
-            0,
             address(this),
             payable(address(0xFEE))
         );

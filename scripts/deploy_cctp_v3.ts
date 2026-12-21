@@ -1,17 +1,14 @@
+// ABOUTME: Deploys the local mock USDC (MockUSDCV2) and records it in the CCTP manifest, which is
+// ABOUTME: where the pool, faucet, and crowdfund deploys read the USDC address from.
 /**
- * Deploy CCTP V2 Infrastructure (Mock Mode)
+ * Deploy mock USDC (local mode)
  *
- * This script deploys the mock CCTP V2 infrastructure needed for cross-chain messaging:
- *   - MockUSDCV2 (simple ERC20 with mint/burn)
- *   - MockMessageTransmitterV2 (message passing simulation)
- *   - MockTokenMessengerV2 (token burn/mint logic)
- *
- * For real CCTP (Sepolia testnet), use deploy_cctp_sepolia.ts instead.
+ * Deploys MockUSDCV2 (a simple ERC20 with mint/burn and a minter list) and writes it to the
+ * chain's CCTP manifest under contracts.usdc. The manifest keeps its CCTP name because Sepolia
+ * and mainnet record Circle's real USDC in the same file (deploy_cctp_sepolia.ts).
  *
  * Usage:
  *   npx hardhat run scripts/deploy_cctp_v3.ts --network hub
- *   npx hardhat run scripts/deploy_cctp_v3.ts --network client1
- *   npx hardhat run scripts/deploy_cctp_v3.ts --network client2   # ...client<n> for CLIENT_COUNT
  */
 
 import { ethers } from "hardhat";
@@ -31,8 +28,6 @@ interface DeploymentInfo {
   cctpMode: "mock";
   contracts: {
     usdc: string;
-    messageTransmitter: string;
-    tokenMessenger: string;
   };
   timestamp: string;
 }
@@ -45,7 +40,7 @@ async function deployCCTP(role: ChainRole): Promise<DeploymentInfo> {
   const domain = chain.cctpDomain;
   const nm = await createNonceManager(deployer);
 
-  console.log(`=== Deploying CCTP V2 Infrastructure to ${chain.name} ===`);
+  console.log(`=== Deploying mock USDC to ${chain.name} ===`);
   console.log(`Deployer: ${deployer.address}`);
   console.log(`Chain ID: ${chainId}`);
   console.log(`Domain ID: ${domain}`);
@@ -59,36 +54,6 @@ async function deployCCTP(role: ChainRole): Promise<DeploymentInfo> {
   const usdcAddress = await usdc.getAddress();
   console.log(`   USDC: ${usdcAddress}`);
 
-  // 2. Deploy MockMessageTransmitterV2
-  console.log("\n2. Deploying MockMessageTransmitterV2...");
-  const MockMessageTransmitterV2 = await ethers.getContractFactory("MockMessageTransmitterV2");
-  const messageTransmitter = await MockMessageTransmitterV2.deploy(domain, deployer.address, nm.override());
-  await messageTransmitter.deploymentTransaction()!.wait();
-  const messageTransmitterAddress = await messageTransmitter.getAddress();
-  console.log(`   MessageTransmitter: ${messageTransmitterAddress}`);
-
-  // 3. Deploy MockTokenMessengerV2
-  console.log("\n3. Deploying MockTokenMessengerV2...");
-  const MockTokenMessengerV2 = await ethers.getContractFactory("MockTokenMessengerV2");
-  const tokenMessenger = await MockTokenMessengerV2.deploy(
-    messageTransmitterAddress,
-    usdcAddress,
-    domain,
-    nm.override()
-  );
-  await tokenMessenger.deploymentTransaction()!.wait();
-  const tokenMessengerAddress = await tokenMessenger.getAddress();
-  console.log(`   TokenMessenger: ${tokenMessengerAddress}`);
-
-  // 4. Link MessageTransmitter to TokenMessenger
-  console.log("\n4. Linking contracts...");
-  await (await messageTransmitter.setTokenMessenger(tokenMessengerAddress, nm.override())).wait();
-  console.log("   MessageTransmitter linked to TokenMessenger");
-
-  // 5. Add TokenMessenger as minter on USDC
-  await (await usdc.addMinter(tokenMessengerAddress, nm.override())).wait();
-  console.log("   TokenMessenger added as USDC minter");
-
   const deployment: DeploymentInfo = {
     chainId,
     domain,
@@ -96,8 +61,6 @@ async function deployCCTP(role: ChainRole): Promise<DeploymentInfo> {
     cctpMode: "mock",
     contracts: {
       usdc: usdcAddress,
-      messageTransmitter: messageTransmitterAddress,
-      tokenMessenger: tokenMessengerAddress,
     },
     timestamp: new Date().toISOString(),
   };

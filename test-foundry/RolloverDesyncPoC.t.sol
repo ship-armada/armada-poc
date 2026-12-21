@@ -45,8 +45,8 @@ contract RolloverDesyncPoC is Test {
     MerkleProbe probe;
 
     // Storage slots (from `forge inspect PrivacyPool storage-layout`)
-    uint256 constant SLOT_NEXT_LEAF_INDEX = 14;
-    uint256 constant SLOT_TREE_NUMBER = 17;
+    uint256 constant SLOT_NEXT_LEAF_INDEX = 11;
+    uint256 constant SLOT_TREE_NUMBER = 14;
 
     function setUp() public {
         pool = new PrivacyPool();

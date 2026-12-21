@@ -1,5 +1,7 @@
+// ABOUTME: Deploys the local USDC faucet on the hub Anvil chain and records it in the hub
+// ABOUTME: CCTP manifest. Local only: it uses hardcoded localhost URLs and the Anvil key.
 /**
- * Deploy Faucet contracts to all chains
+ * Deploy the Faucet contract to the hub chain
  *
  * Usage:
  *   npx hardhat run scripts/deploy_faucet.ts
@@ -115,7 +117,7 @@ async function main() {
   }
 
   console.log("=".repeat(60));
-  console.log("Deploying Faucet contracts to all chains (local only)");
+  console.log("Deploying Faucet contract to the hub (local only)");
   console.log("=".repeat(60));
 
   const config = getNetworkConfig();
@@ -123,13 +125,8 @@ async function main() {
   // Deploy to Hub (port 8545, chain ID 31337)
   await deployFaucet("Hub", config.hub.rpc, "hub", "hub-v3");
 
-  // Deploy to each configured client chain
-  for (const client of config.clients) {
-    await deployFaucet(client.name, client.rpc, client.deploymentPrefix, `${client.deploymentPrefix}-v3`);
-  }
-
   console.log("\n" + "=".repeat(60));
-  console.log("All Faucet contracts deployed!");
+  console.log("Faucet contract deployed!");
   console.log("=".repeat(60));
 }
 

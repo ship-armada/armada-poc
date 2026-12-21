@@ -1,11 +1,11 @@
 #!/bin/bash
 
-# CCTP POC - Local Chain Setup
-# Starts Anvil instances for the Hub plus CLIENT_COUNT client chains (default 2).
+# Local Chain Setup
+# Starts the hub Anvil, plus CLIENT_COUNT client chains (default 0: the pool is single-chain, #681).
 # Hub:      port 8545 / chain 31337 (matches Railgun SDK's Hardhat network config).
 # Client i: port 8545+i / chain 31337+i (client1 → 8546/31338, client2 → 8547/31339, ...).
 
-CLIENT_COUNT=${CLIENT_COUNT:-2}
+CLIENT_COUNT=${CLIENT_COUNT:-0}
 
 echo "=== Starting Local EVM Chains (hub + ${CLIENT_COUNT} clients) ==="
 echo ""

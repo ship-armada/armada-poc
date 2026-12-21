@@ -32,7 +32,7 @@ npm install --legacy-peer-deps
 # 2. Set permissions
 chmod +x ./scripts/setup_chains.sh
 
-# 3. Start local chains (3 Anvil instances)
+# 3. Start the local chain (one Anvil instance: the hub)
 npm run chains
 
 # 4. In a new terminal: compile & deploy contracts
@@ -47,13 +47,11 @@ npm run armada-relayer
 #    set ARMADA_POC_DIR to this repo's path (see that repo's LOCAL_VS_DEPLOY.md).
 ```
 
-### Add Local Chains to MetaMask
+### Add the Local Chain to MetaMask
 
 | Chain | RPC URL | Chain ID |
 |-------|---------|----------|
 | Hub | `http://localhost:8545` | `31337` |
-| Client A | `http://localhost:8546` | `31338` |
-| Client B | `http://localhost:8547` | `31339` |
 
 Use the **Debug** page in the app to get test USDC and ETH from the faucet.
 
@@ -206,7 +204,7 @@ poc/
 
 **Relayer errors or transactions not completing**
 - Ensure the Armada Relayer is running: `npm run armada-relayer`
-- Check that all 3 Anvil chains are running
+- Check that the hub Anvil chain is running (`npm run chains`)
 
 **Frontend shows `ERR_CONNECTION_REFUSED` on `/fees`**
 - The frontend requires the Armada Relayer's HTTP API (`localhost:3001`)

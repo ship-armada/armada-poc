@@ -1,9 +1,9 @@
 /**
  * Configure CCTP for Real (Sepolia) Mode
  *
- * Instead of deploying mock CCTP contracts, this script writes Circle's
- * real CCTP V2 contract addresses into deployment JSON files so that
- * downstream scripts (privacy pool, yield, relayer) work unchanged.
+ * Instead of deploying mock USDC, this script writes Circle's real USDC (and CCTP V2)
+ * addresses into the hub CCTP manifest, which the pool, crowdfund and governance deploys
+ * read the USDC address from.
  *
  * Prerequisites:
  *   - source config/sepolia.env
@@ -11,8 +11,6 @@
  *
  * Usage:
  *   npx hardhat run scripts/deploy_cctp_sepolia.ts --network sepoliaHub
- *   npx hardhat run scripts/deploy_cctp_sepolia.ts --network sepoliaClient1
- *   npx hardhat run scripts/deploy_cctp_sepolia.ts --network sepoliaClient2   # ...sepoliaClient<n>
  */
 
 import { ethers } from "hardhat";

@@ -4,7 +4,8 @@
  * Single source of truth for chain configs, CCTP addresses, and domain mappings.
  * Reads from environment variables (set via config/local.env or config/sepolia.env).
  *
- * Supports a hub plus an arbitrary number (N) of client chains. Client chains are
+ * The pool is single-chain (#681): the hub is the only chain unless CLIENT_COUNT adds client
+ * chains, which only the frozen POC relayer still uses (#648). Client chains are
  * configured via an indexed env scheme: CLIENT_COUNT sets how many, and each client
  * n (1-based) is described by CLIENT_<n>_RPC / CLIENT_<n>_CHAIN_ID /
  * CLIENT_<n>_CCTP_DOMAIN / CLIENT_<n>_USDC.
@@ -317,10 +318,11 @@ function boolEnv(key: string, defaultValue: boolean): boolean {
 /**
  * Build the ordered list of client chain configs from the indexed env scheme.
  *
- * CLIENT_COUNT sets how many clients (default 2). Client n (1-based) reads
- * CLIENT_<n>_RPC / CLIENT_<n>_CHAIN_ID / CLIENT_<n>_CCTP_DOMAIN / CLIENT_<n>_USDC,
- * plus an optional CLIENT_<n>_NAME label. For local dev, sensible Anvil defaults are
- * provided for the first two clients so the chain topology works without explicit env.
+ * CLIENT_COUNT sets how many clients (default 0: the pool is single-chain, #681). Client n
+ * (1-based) reads CLIENT_<n>_RPC / CLIENT_<n>_CHAIN_ID / CLIENT_<n>_CCTP_DOMAIN /
+ * CLIENT_<n>_USDC, plus an optional CLIENT_<n>_NAME label. For local dev, Anvil defaults are
+ * provided for the first two clients so CLIENT_COUNT=2 works without per-client env. The
+ * scheme stays only because the frozen POC relayer still reads it (#648).
  */
 function buildClients(env: DeployEnv): ChainConfig[] {
   // Local defaults for the first two Anvil client chains (ports 8546/8547).
@@ -329,11 +331,9 @@ function buildClients(env: DeployEnv): ChainConfig[] {
     { rpc: "http://localhost:8547", chainId: 31339, cctpDomain: 102 },
   ];
 
-  const count = numEnv("CLIENT_COUNT", env === "local" ? 2 : 0);
-  if (count < 1) {
-    throw new Error(
-      `CLIENT_COUNT must be >= 1 (got ${count}). Configure at least one client chain.`
-    );
+  const count = numEnv("CLIENT_COUNT", 0);
+  if (count < 0) {
+    throw new Error(`CLIENT_COUNT must be >= 0 (got ${count}).`);
   }
 
   const clients: ChainConfig[] = [];

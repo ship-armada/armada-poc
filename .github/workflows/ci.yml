@@ -165,7 +165,7 @@ jobs:
         run: |
           ./scripts/setup_chains.sh > anvil.log 2>&1 &
           for i in $(seq 1 30); do
-            nc -z localhost 8545 && nc -z localhost 8546 && nc -z localhost 8547 && exit 0
+            nc -z localhost 8545 && exit 0
             sleep 1
           done
           cat anvil.log; exit 1

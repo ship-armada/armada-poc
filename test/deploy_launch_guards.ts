@@ -27,11 +27,11 @@ describe("Mainnet launch deploy guards", function () {
     // WHY: public RPCs underestimate eth_estimateGas for slot-clearing SSTOREs, so admin
     // calls like governor.clearDeployer() and timelock.renounceRole() run out of gas at
     // 1.2x. A revert there leaves a half-finished launch that cannot be re-run, so every
-    // live network (Sepolia and mainnet, hub and clients) needs the 2.0x headroom.
+    // live network (Sepolia and mainnet, hub and any configured clients) needs the 2.0x headroom.
     it("uses gasMultiplier >= 2.0 on every sepolia* and mainnet* network", function () {
       const remote = Object.entries(hre.config.networks)
         .filter(([name]) => name.startsWith("sepolia") || name.startsWith("mainnet"));
-      expect(remote.map(([name]) => name)).to.include.members(["sepoliaHub", "mainnetHub", "mainnetClient1"]);
+      expect(remote.map(([name]) => name)).to.include.members(["sepoliaHub", "mainnetHub"]);
       for (const [name, net] of remote) {
         expect((net as { gasMultiplier?: number }).gasMultiplier, name).to.be.at.least(2.0);
       }

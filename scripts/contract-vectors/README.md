@@ -66,13 +66,21 @@ calldata, events and state transitions.
 Single-deployment assertion mode — re-sends each vector's calldata and compares
 recorded vs actual status / events / post-state reads:
 
+It replays the v2 corpus by default (see below); set `REPLAY_FIXTURES_DIR` to replay another one.
+Pin the fixturenet clock to the replayed corpus: boot Anvil as above, but read `generatedAt` from
+`contract-vectors-v2/manifest.json` for the default corpus.
+
 ```bash
 # Full replay against a FRESH fixturenet (boot as above, do NOT run capture).
 # NOTE: Hardhat v2 rejects `--flag` passthrough (HH305) — use the env vars:
 REPLAY_ALL=1 REPLAY_GENESIS=1 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
 
 # Single vector (deployment must already be at that vector's pre-state):
-REPLAY_IDS=transact-2x2 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
+REPLAY_IDS=v2-admin-set-adapter-registry npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
+
+# The v1 corpus (historical; diverges by design, see below):
+REPLAY_FIXTURES_DIR=test-foundry/fixtures/contract-vectors \
+REPLAY_ALL=1 REPLAY_GENESIS=1 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
 ```
 
 `--genesis` replicates the capture-time setup exactly (deploys the two capture
@@ -137,10 +145,9 @@ separate fresh fixturenet, one vector selected by `REPLAY_IDS` (`v2-admin-set-ad
 on every PR. The v1 corpus is not
 in CI: it intentionally diverges on the D-15/D-16/D-18 surface (see below).
 
-Replay the v2 corpus:
+Replay the v2 corpus (the default):
 
 ```bash
-REPLAY_FIXTURES_DIR=test-foundry/fixtures/contract-vectors-v2 \
 REPLAY_ALL=1 REPLAY_GENESIS=1 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
 ```
 

@@ -22,7 +22,9 @@
  *
  * Usage (hardhat does not forward `--` args, so selection is via env vars):
  *   REPLAY_ALL=1 REPLAY_GENESIS=1 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
- *   REPLAY_IDS=transact-2x2,shield-direct-erc20 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
+ *   REPLAY_IDS=v2-admin-set-adapter-registry npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
+ *   REPLAY_FIXTURES_DIR=test-foundry/fixtures/contract-vectors REPLAY_ALL=1 REPLAY_GENESIS=1 \
+ *     npx hardhat run scripts/contract-vectors/replay-check.ts --network hub   # v1 corpus (historical)
  *
  *   REPLAY_ALL=1       replay every vector in manifest order (default when REPLAY_IDS unset)
  *   REPLAY_GENESIS=1   perform capture-time genesis setup first (mock deployment
@@ -38,12 +40,13 @@ import * as path from "path";
 import { deployMock } from "./lib/mock-contracts";
 import { selectVectors } from "./lib/select-vectors";
 
-// Fixture dir overridable for the post-drift v2 corpus (see README §Post-drift v2 corpus):
-//   REPLAY_FIXTURES_DIR=test-foundry/fixtures/contract-vectors-v2
+// Defaults to the v2 corpus, the one that records the current single-chain pool (see README
+// §Post-drift v2 corpus). The v1 corpus is historical and diverges by design; replay it with
+//   REPLAY_FIXTURES_DIR=test-foundry/fixtures/contract-vectors
 const FIXTURES_DIR = path.resolve(
   __dirname,
   "..", "..",
-  process.env.REPLAY_FIXTURES_DIR || path.join("test-foundry", "fixtures", "contract-vectors")
+  process.env.REPLAY_FIXTURES_DIR || path.join("test-foundry", "fixtures", "contract-vectors-v2")
 );
 
 const ONE_USDC = 1_000_000n;
@@ -121,13 +124,7 @@ async function runStateReads(
       out[key] = await pool[m[1]](tree, slot);
       continue;
     }
-    // pool.<mapping>[key] — single-arg mappings with decimal (remotePools[101],
-    // remoteHookRouters[101]) or 0x address (tokenBlocklist[0x…]) keys.
-    m = key.match(/^pool\.(remotePools|remoteHookRouters)\[(\d+)\]$/);
-    if (m) {
-      out[key] = await pool[m[1]](BigInt(m[2]));
-      continue;
-    }
+    // pool.<mapping>[key] — single-arg mappings with a 0x address key (tokenBlocklist[0x…]).
     m = key.match(/^pool\.(tokenBlocklist)\[(0x[0-9a-fA-F]+)\]$/);
     if (m) {
       out[key] = await pool[m[1]](m[2]);

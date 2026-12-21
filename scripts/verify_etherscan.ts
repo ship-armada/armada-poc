@@ -1,5 +1,5 @@
 // ABOUTME: Verifies deployed contracts (Sepolia or mainnet) on Etherscan using deployment manifests.
-// ABOUTME: Chain-aware — hub verifies governance + crowdfund + privacy pool + yield + aave + fee module; clients verify their PrivacyPoolClient + CCTPHookRouter.
+// ABOUTME: Hub only — verifies governance + crowdfund + privacy pool + yield + aave + fee module (the pool is single-chain).
 
 /**
  * Verify Contracts on Etherscan
@@ -9,12 +9,10 @@
  * for the sourced env (sepolia / mainnet); hub tasks for contracts whose manifests
  * don't exist (e.g. the privacy pool before the shielded-pool launch) are skipped.
  *
- * Usage (run once per chain — same key works for every explorer via Etherscan V2):
+ * Usage:
  *   source config/sepolia.env
  *   export ETHERSCAN_API_KEY=your_key_here
  *   npx hardhat run scripts/verify_etherscan.ts --network sepoliaHub
- *   npx hardhat run scripts/verify_etherscan.ts --network sepoliaClient1   # first client chain
- *   npx hardhat run scripts/verify_etherscan.ts --network sepoliaClient2   # ...sepoliaClient<n>
  *
  * Mainnet (crowdfund launch): run from the same commit that was deployed (DEPLOY_COMMIT) —
  * hardhat-verify recompiles and compares bytecode:
@@ -34,7 +32,6 @@
 import { ethers, run } from "hardhat";
 import {
   getChainRole,
-  getChainByRole,
   getGovernanceDeploymentFile,
   getCrowdfundDeploymentFile,
   getPrivacyPoolDeploymentFile,
@@ -42,7 +39,6 @@ import {
   getAaveMockDeploymentFile,
   getFeeModuleDeploymentFile,
   getCCTPDeploymentFile,
-  type ChainRole,
 } from "../config/networks";
 import { loadDeployment } from "./deploy-utils";
 import { assertRevenueLockSchedule, type RevenueLockConstructorArgs } from "./revenue-reserve";
@@ -269,6 +265,28 @@ async function buildGovernanceCrowdfundTasks(): Promise<VerifyTask[]> {
 }
 
 /**
+ * Privacy-pool tasks from the hub pool manifest. Every argument comes from a field that
+ * deploy_privacy_pool.ts or deploy_gasless_wrapper.ts writes.
+ */
+export function privacyPoolVerifyTasks(pool: any): VerifyTask[] {
+  const pc = pool.contracts;
+  const tasks: VerifyTask[] = [
+    { name: "PrivacyPool (hub router)", address: pc.privacyPool, constructorArguments: [] },
+    { name: "VerifierModule", address: pc.verifierModule, constructorArguments: [] },
+  ];
+  // GaslessShieldWrapper constructor: (usdc, pool). Unlike the Poseidon-linked modules it has no
+  // library linking, so it verifies cleanly. Guarded because older manifests predate the wrapper.
+  if (pc.gaslessShieldWrapper) {
+    tasks.push({
+      name: "GaslessShieldWrapper",
+      address: pc.gaslessShieldWrapper,
+      constructorArguments: [pool.cctp.usdc, pc.privacyPool],
+    });
+  }
+  return tasks;
+}
+
+/**
  * Build privacy-pool + yield + aave + fee-module tasks for the hub.
  * Modules linked to Poseidon libraries (Merkle/Shield/Transact) are skipped because the
  * library addresses aren't recorded in any manifest; the user-meaningful surface is the
@@ -285,22 +303,7 @@ async function buildHubProtocolTasks(): Promise<VerifyTask[]> {
   const tasks: VerifyTask[] = [];
 
   if (pool?.contracts) {
-    const pc = pool.contracts;
-    tasks.push(
-      { name: "PrivacyPool (hub router)", address: pc.privacyPool, constructorArguments: [] },
-      { name: "VerifierModule", address: pc.verifierModule, constructorArguments: [] },
-      // hookRouter constructor: (messageTransmitter, tokenMessenger)
-      { name: "CCTPHookRouter (hub)", address: pc.hookRouter, constructorArguments: [pool.cctp.messageTransmitter, pool.cctp.tokenMessenger] },
-    );
-    // GaslessShieldWrapper constructor: (usdc, pool). Unlike the Poseidon-linked modules it has no
-    // library linking, so it verifies cleanly. Guarded because older manifests predate the wrapper.
-    if (pc.gaslessShieldWrapper) {
-      tasks.push({
-        name: "GaslessShieldWrapper",
-        address: pc.gaslessShieldWrapper,
-        constructorArguments: [pool.cctp.usdc, pc.privacyPool],
-      });
-    }
+    tasks.push(...privacyPoolVerifyTasks(pool));
   }
 
   if (yieldD?.contracts && aave?.contracts && gov?.contracts && cctp?.contracts) {
@@ -360,33 +363,6 @@ async function buildHubProtocolTasks(): Promise<VerifyTask[]> {
   return tasks;
 }
 
-/**
- * Build PrivacyPoolClient + CCTPHookRouter tasks for a client chain.
- * Loads the per-role manifest for the given client (client1, client2, ...).
- */
-async function buildClientChainTasks(role: ChainRole): Promise<VerifyTask[]> {
-  const client = loadDeployment(getPrivacyPoolDeploymentFile(role));
-  if (!client?.contracts) {
-    throw new Error(`PrivacyPoolClient manifest not found for role=${role}`);
-  }
-  const cc = client.contracts;
-  const tasks: VerifyTask[] = [
-    { name: "PrivacyPoolClient", address: cc.privacyPoolClient, constructorArguments: [] },
-    // hookRouter constructor: (messageTransmitter, tokenMessenger)
-    { name: "CCTPHookRouter (client)", address: cc.hookRouter, constructorArguments: [client.cctp.messageTransmitter, client.cctp.tokenMessenger] },
-  ];
-  // GaslessShieldWrapperClient constructor: (usdc, pool) — mirrors the hub wrapper. Guarded because
-  // older client manifests predate the permit-gasless wrapper.
-  if (cc.gaslessShieldWrapperClient) {
-    tasks.push({
-      name: "GaslessShieldWrapperClient",
-      address: cc.gaslessShieldWrapperClient,
-      constructorArguments: [client.cctp.usdc, cc.privacyPoolClient],
-    });
-  }
-  return tasks;
-}
-
 async function main() {
   if (!process.env.ETHERSCAN_API_KEY) {
     throw new Error("ETHERSCAN_API_KEY is required. Get one from https://etherscan.io/apis");
@@ -397,8 +373,7 @@ async function main() {
   const tasks: VerifyTask[] = [];
   let label: string;
 
-  // Dispatch by role. Hub gets the full protocol stack; clients only their
-  // PrivacyPoolClient + CCTPHookRouter.
+  // Only the hub has contracts to verify: the pool is single-chain.
   const role = getChainRole(chainId);
   if (role === "hub") {
     label = `${network.name} (hub)`;
@@ -409,13 +384,9 @@ async function main() {
       "libraries whose addresses aren't in the deployment manifest. The PrivacyPool router itself\n" +
       "is verified, which is the user-facing explorer surface.",
     );
-  } else if (role) {
-    const chain = getChainByRole(role);
-    label = `${chain.name} (${role})`;
-    tasks.push(...(await buildClientChainTasks(role)));
   } else {
     throw new Error(
-      `Unsupported chain id ${chainId}. Run with --network <env>Hub or an <env>Client<n> network matching the sourced env.`,
+      `Unsupported chain id ${chainId}. Run with --network <env>Hub matching the sourced env; the pool is single-chain, so client chains have nothing to verify.`,
     );
   }
 

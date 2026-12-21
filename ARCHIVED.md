@@ -25,7 +25,7 @@ The pool is single-chain: one `PrivacyPool` on the hub, with no client chains.
 | CCTP integration | `contracts/cctp/CCTPHookRouter.sol`, `contracts/cctp/ICCTPV2.sol`, `contracts/privacy-pool/CCTPBindingLib.sol`, `contracts/privacy-pool/types/CCTPTypes.sol` |
 | Mocks | `contracts/cctp/MockCCTPV2.sol` (MessageTransmitter / TokenMessenger), `contracts/test/MockMessageHandlerV2.sol` |
 | Pool surface | `atomicCrossChainUnshield`, the CCTP message handlers, `processIncomingShield`, the remote-pool / hook-router / finality setters, and their storage |
-| Scripts | `scripts/link-client.ts`, `scripts/add_client.ts` |
+| Scripts | `scripts/link-client.ts`, `scripts/add_client.ts`, `scripts/capture/e2e-xchain-shield.ts`, `scripts/capture/e2e-xchain-unshield.ts`, `lib/sdk/xchain-unshield.ts` (calldata builder for `atomicCrossChainUnshield`) |
 | Tests | `test/fast_finality.ts`; Foundry `CCTPBindingLib`, `CrossChainConservationInvariant`, `CrossChainUnshieldHookRouterRequired`, `FastFinalityFuzz`, `HookRouterSetOnce`, `PrivacyPoolClientNoteValidation`, `gasless/GaslessShieldWrapperClient`; the cross-chain cases in the remaining suites |
 | Golden vectors | the 7 cross-chain vectors of the v2 corpus (`v2-admin-set-remote-pool*`, `v2-admin-set-remote-hook-router`, `v2-admin-set-hook-router`, `v2-cctp-set-mock-relayer`, `v2-shieldin-*`) |
 

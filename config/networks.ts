@@ -331,10 +331,12 @@ function buildClients(env: DeployEnv): ChainConfig[] {
     { rpc: "http://localhost:8547", chainId: 31339, cctpDomain: 102 },
   ];
 
-  const count = numEnv("CLIENT_COUNT", 0);
-  if (count < 0) {
-    throw new Error(`CLIENT_COUNT must be >= 0 (got ${count}).`);
+  // Strict parse: numEnv's parseInt would turn "two" into NaN (zero clients) and "2.5" into 2.
+  const rawCount = process.env.CLIENT_COUNT;
+  if (rawCount && !/^\d+$/.test(rawCount)) {
+    throw new Error(`CLIENT_COUNT must be a whole number >= 0 (got ${JSON.stringify(rawCount)}).`);
   }
+  const count = rawCount ? Number(rawCount) : 0;
 
   const clients: ChainConfig[] = [];
   for (let i = 1; i <= count; i++) {

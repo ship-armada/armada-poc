@@ -148,6 +148,14 @@ describe("networks config — N clients", () => {
     expect(() => freshConfig({ ...SEPOLIA_BASE, CLIENT_COUNT: "-1" }).getNetworkConfig()).to.throw(/CLIENT_COUNT/);
   });
 
+  for (const bad of ["two", "2.5", "2abc", " 2"]) {
+    it(`throws when CLIENT_COUNT is not a whole number (${JSON.stringify(bad)})`, () => {
+      // WHY: parseInt alone turns "two" into NaN (zero clients) and "2.5" into 2, so a typo
+      // would silently change the topology instead of failing loud.
+      expect(() => freshConfig({ ...SEPOLIA_BASE, CLIENT_COUNT: bad }).getNetworkConfig()).to.throw(/CLIENT_COUNT/);
+    });
+  }
+
   it("throws when a non-local client is missing required env", () => {
     // WHY: on testnet/mainnet there are no safe defaults for a client's RPC/chainId/domain —
     // a missing var must fail loud, not fall back to localhost.

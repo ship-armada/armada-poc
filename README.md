@@ -151,7 +151,7 @@ This ensures the dashboard shows accurate yield even though yield accrues passiv
 
 | Script | Description |
 |--------|-------------|
-| `npm run chains` | Start 3 local Anvil chains (hub + 2 clients) |
+| `npm run chains` | Start the local Anvil chain (hub, port 8545) |
 | `npm run setup` | Compile & deploy all contracts |
 | `npm run armada-relayer` | Start the unified relayer (HTTP fee API + CCTP relay) |
 | `npm run relayer` | Start legacy CCTP-only relay (no HTTP API) |

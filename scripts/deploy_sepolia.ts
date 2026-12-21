@@ -5,7 +5,7 @@
  * This is the single-command equivalent of `npm run setup` for local dev.
  *
  * Phases:
- *   Phase 1: CCTP config (all chains)
+ *   Phase 1: CCTP config (hub only; records Circle's USDC address)
  *   Phase 2: Governance + Crowdfund (hub only)
  *   Phase 3: Privacy Pool (hub only) — must follow Phase 2 (needs treasury address from governance)
  *   Phase 4: Mock Aave + Yield (hub only) — must follow Phase 2 (needs adapter registry from governance)
@@ -19,15 +19,14 @@
  *
  * Prerequisites:
  *   - source config/sepolia.env
- *   - DEPLOYER_PRIVATE_KEY funded with ETH on all target chains
+ *   - DEPLOYER_PRIVATE_KEY funded with Sepolia ETH
  *   - USDC obtained from https://faucet.circle.com/
  *
  * Usage:
- *   npx ts-node scripts/deploy_sepolia.ts [--phase N] [--hub-only]
+ *   npx ts-node scripts/deploy_sepolia.ts [--phase N]
  *
  * Options:
- *   --phase N     Run only phase N (1-6)
- *   --hub-only    Skip client chain deployments (Phase 1 hub only)
+ *   --phase N     Run only phase N (1-7)
  */
 
 import { execSync } from "child_process";
@@ -53,7 +52,6 @@ async function main() {
   const args = process.argv.slice(2);
   const phaseArg = args.indexOf("--phase");
   const targetPhase = phaseArg >= 0 ? parseInt(args[phaseArg + 1], 10) : 0;
-  const hubOnly = args.includes("--hub-only");
 
   if (config.env !== "sepolia") {
     console.error("Error: DEPLOY_ENV must be 'sepolia'");
@@ -70,10 +68,7 @@ async function main() {
   console.log("  SEPOLIA TESTNET DEPLOYMENT");
   console.log("=".repeat(60));
   console.log();
-  console.log(`  Hub:      ${config.hub.name} (Chain ${config.hub.chainId}, Domain ${config.hub.cctpDomain})`);
-  for (const client of config.clients) {
-    console.log(`  ${client.name}: (Chain ${client.chainId}, Domain ${client.cctpDomain})`);
-  }
+  console.log(`  Hub:      ${config.hub.name} (Chain ${config.hub.chainId})`);
   console.log(`  CCTP Mode: ${config.cctpMode}`);
   console.log();
 
@@ -93,15 +88,6 @@ async function main() {
       "npx hardhat run scripts/deploy_cctp_sepolia.ts --network sepoliaHub",
       "Configuring CCTP for Hub (Ethereum Sepolia)"
     );
-
-    if (!hubOnly) {
-      for (const client of config.clients) {
-        run(
-          `npx hardhat run scripts/deploy_cctp_sepolia.ts --network ${client.hardhatNetwork}`,
-          `Configuring CCTP for ${client.name}`
-        );
-      }
-    }
   }
 
   // ========== Phase 2: Governance + Crowdfund ==========

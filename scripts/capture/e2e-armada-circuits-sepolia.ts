@@ -15,7 +15,7 @@
  *   - Fund deployer with Sepolia ETH
  *   - Get testnet USDC from https://faucet.circle.com/
  *   - armada-circuits/build/ must be populated
- *   - npm run setup:sepolia:hub-only (fresh deploy)
+ *   - npm run setup:sepolia (fresh deploy)
  *
  * Usage:
  *   npx hardhat run scripts/capture/e2e-armada-circuits-sepolia.ts --network sepoliaHub

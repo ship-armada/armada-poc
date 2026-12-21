@@ -190,7 +190,9 @@ describe("Human-paced deploy guards", function () {
     function withHardhat(env: Record<string, string>, snippet: string) {
       return spawnSync(process.execPath, ["-r", "ts-node/register", "-e", snippet], {
         cwd: REPO, encoding: "utf8",
-        env: { PATH: process.env.PATH, HOME: process.env.HOME, TS_NODE_TRANSPILE_ONLY: "true", ...env },
+        // CLIENT_COUNT=1 generates the client networks too (config/mainnet.env still configures
+        // clients), so the signer checks cover them as well as the hubs.
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, TS_NODE_TRANSPILE_ONLY: "true", CLIENT_COUNT: "1", ...env },
       });
     }
     const PRINT_NETWORKS = `

@@ -60,11 +60,19 @@ describe("networks config — N clients", () => {
     delete process.env.REVENUE_LOCK_BENEFICIARIES_JSON;
   });
 
-  it("defaults local to a hub plus two Anvil clients (client1, client2)", () => {
-    // WHY: local dev must work with zero client env set — the historical two-Anvil topology
-    // (8546/8547, domains 101/102) is preserved as the default so `npm run chains`/setup is
-    // unchanged by the array refactor.
-    const { getNetworkConfig } = freshConfig({ DEPLOY_ENV: "local" });
+  it("defaults local to the hub only", () => {
+    // WHY: the pool is single-chain (#681), so local dev runs one Anvil (8545) and `npm run
+    // setup` must not expect client chains unless CLIENT_COUNT asks for them.
+    const { getNetworkConfig, getAllChains } = freshConfig({ DEPLOY_ENV: "local" });
+    expect(getNetworkConfig().clients).to.have.length(0);
+    expect(getAllChains().map((c) => c.role)).to.deep.equal(["hub"]);
+  });
+
+  it("gives local clients Anvil defaults when CLIENT_COUNT asks for them", () => {
+    // WHY: the client scheme stays available (the frozen POC relayer still reads it, #648);
+    // an explicit local CLIENT_COUNT=2 keeps the historical two-Anvil topology (8546/8547,
+    // domains 101/102) without per-client env.
+    const { getNetworkConfig } = freshConfig({ DEPLOY_ENV: "local", CLIENT_COUNT: "2" });
     const c = getNetworkConfig();
     expect(c.clients).to.have.length(2);
     expect(c.clients.map((x) => x.role)).to.deep.equal(["client1", "client2"]);
@@ -75,7 +83,7 @@ describe("networks config — N clients", () => {
   it("getAllChains lists the hub first, then clients in order", () => {
     // WHY: deploy drivers and scanners iterate getAllChains(); hub-first ordering is relied on
     // by callers that treat index 0 as the hub.
-    const { getAllChains } = freshConfig({ DEPLOY_ENV: "local" });
+    const { getAllChains } = freshConfig({ DEPLOY_ENV: "local", CLIENT_COUNT: "2" });
     const roles = getAllChains().map((c) => c.role);
     expect(roles).to.deep.equal(["hub", "client1", "client2"]);
   });
@@ -128,11 +136,25 @@ describe("networks config — N clients", () => {
     expect(getCCTPAddresses("hub").usdc).to.equal("0xhub");
   });
 
-  it("throws when CLIENT_COUNT is 0", () => {
-    // WHY: a hub-and-spoke deployment with no spokes is a misconfiguration; fail loud rather
-    // than produce an empty client list that silently no-ops the link step.
-    expect(() => freshConfig({ ...SEPOLIA_BASE, CLIENT_COUNT: "0" }).getNetworkConfig()).to.throw(/CLIENT_COUNT/);
+  it("accepts CLIENT_COUNT=0 and defaults non-local envs to it", () => {
+    // WHY: the launch pool is single-chain (#681); a hub-only Sepolia or mainnet config must
+    // load without inventing client chains.
+    expect(freshConfig({ ...SEPOLIA_BASE, CLIENT_COUNT: "0" }).getNetworkConfig().clients).to.have.length(0);
+    expect(freshConfig({ ...SEPOLIA_BASE }).getNetworkConfig().clients).to.have.length(0);
   });
+
+  it("throws when CLIENT_COUNT is negative", () => {
+    // WHY: a negative count is a typo, not a topology; fail loud rather than treat it as zero.
+    expect(() => freshConfig({ ...SEPOLIA_BASE, CLIENT_COUNT: "-1" }).getNetworkConfig()).to.throw(/CLIENT_COUNT/);
+  });
+
+  for (const bad of ["two", "2.5", "2abc", " 2"]) {
+    it(`throws when CLIENT_COUNT is not a whole number (${JSON.stringify(bad)})`, () => {
+      // WHY: parseInt alone turns "two" into NaN (zero clients) and "2.5" into 2, so a typo
+      // would silently change the topology instead of failing loud.
+      expect(() => freshConfig({ ...SEPOLIA_BASE, CLIENT_COUNT: bad }).getNetworkConfig()).to.throw(/CLIENT_COUNT/);
+    });
+  }
 
   it("throws when a non-local client is missing required env", () => {
     // WHY: on testnet/mainnet there are no safe defaults for a client's RPC/chainId/domain —
@@ -721,9 +743,14 @@ describe("env templates keep a private RPC from secrets.env", () => {
     }
   }
 
-  const RPC_KEYS = ["HUB_RPC", "CLIENT_1_RPC", "CLIENT_2_RPC"];
+  // sepolia.env is hub-only (the pool is single-chain, #681); mainnet.env still records the
+  // Launch 1 client chains.
+  const RPC_KEYS_BY_FILE: Record<string, string[]> = {
+    "mainnet.env": ["HUB_RPC", "CLIENT_1_RPC", "CLIENT_2_RPC"],
+    "sepolia.env": ["HUB_RPC"],
+  };
 
-  for (const file of ["mainnet.env", "sepolia.env"]) {
+  for (const [file, RPC_KEYS] of Object.entries(RPC_KEYS_BY_FILE)) {
     // WHY: the templates source secrets.env first; an unconditional `export HUB_RPC=<public>`
     // afterwards silently replaced the operator's private (keyed) RPC, so the mainnet deploy
     // ran over the rate-limited public endpoint (#556).

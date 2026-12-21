@@ -43,8 +43,9 @@ if (process.env.DEPLOY_ENV && process.env.DEPLOY_ENV !== "local") {
   installSendGuard();
 }
 
-// Client networks are generated from the indexed CLIENT_<n>_* env scheme (CLIENT_COUNT clients),
-// mirroring config/networks.ts so adding a client needs no manual network entry. Each client i
+// Client networks are generated from the indexed CLIENT_<n>_* env scheme (CLIENT_COUNT clients,
+// default 0: the pool is single-chain, #681), mirroring config/networks.ts so adding a client
+// needs no manual network entry. Each client i
 // yields three entries — client<i> (local), sepoliaClient<i>, mainnetClient<i> — all reading the
 // same CLIENT_<i>_RPC / CLIENT_<i>_CHAIN_ID (only one env file is sourced at a time, so the chainId
 // matches the selected environment). sepolia/mainnet gasMultiplier is 2.0 for the same reason
@@ -54,7 +55,7 @@ function buildClientNetworks(): Record<string, any> {
     { rpc: "http://localhost:8546", chainId: 31338 },
     { rpc: "http://localhost:8547", chainId: 31339 },
   ];
-  const count = parseInt(process.env.CLIENT_COUNT || "2", 10);
+  const count = parseInt(process.env.CLIENT_COUNT || "0", 10);
   const nets: Record<string, any> = {};
   for (let i = 1; i <= count; i++) {
     const def = localDefaults[i - 1];

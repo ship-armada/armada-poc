@@ -225,9 +225,9 @@ Defined in `PrivacyPoolStorage` and inherited identically by the router and all 
 | 58 | 0 | 20 | `pendingOwner` | `address` (proposed owner, `address(0)` if none) | public (added D-23, #349) |
 | 59–100 | — | — | `__gap` | `uint256[42]` | private (reserved) |
 
-Slot 8 (`privilegedShieldCallers`) is **retired but retained** (never removed/reordered): shield-fee exemption is now derived from `adapterRegistry` (slot 57), and the legacy mapping is always the zero default.
+Slot 8 (`privilegedShieldCallers`) is **retired but kept in this layout**: shield-fee exemption is now derived from `adapterRegistry` (slot 57), and the legacy mapping is always the zero default. Removing it and the other inert slots (`unshieldFee`, `testingMode`) is tracked in #699.
 
-Rules for future changes: append new variables immediately before `__gap` and shrink `__gap` accordingly; never reorder, remove, or change the type of an existing variable.
+Rules for future changes within a deployment: append new variables immediately before `__gap` and shrink `__gap` accordingly; never reorder, remove, or change the type of an existing variable. Any other layout change needs a fresh deployment of the router and every module, since they share these slots.
 
 Auto-generated public getters exist for every `public` variable above (plus the `ZERO_VALUE()` constant getter). Their selectors are part of the frozen ABI.
 

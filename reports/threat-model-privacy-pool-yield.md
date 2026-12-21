@@ -14,7 +14,7 @@ References name the contract and function, or the revert string, rather than lin
 
 ## Architecture Summary
 
-- **PrivacyPool (hub):** non-upgradeable router. Delegatecalls four modules that are assigned once in `initialize()` (deployer-only) and have no setter (module immutability, #79). All state lives in `PrivacyPoolStorage` (append-only layout, `__gap`). `shield` and `transact` are `nonReentrant`. Groth16 verification runs in the router's `verify` (D-17); there is no verification bypass (D-26).
+- **PrivacyPool (hub):** non-upgradeable router. Delegatecalls four modules that are assigned once in `initialize()` (deployer-only) and have no setter (module immutability, #79). All state lives in `PrivacyPoolStorage` (append-only within a deployment, `__gap`). `shield` and `transact` are `nonReentrant`. Groth16 verification runs in the router's `verify` (D-17); there is no verification bypass (D-26).
 - **ShieldModule:** `shield` (balance-delta-checked pull). Charges the shield fee through the fee module, or a flat fee when none is wired (D-24).
 - **TransactModule:** `transact` (private transfers + unshield).
 - **MerkleModule:** depth-16 Poseidon incremental Merkle tree with rollover; `rootHistory` keeps every root.

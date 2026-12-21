@@ -19,7 +19,7 @@ import "@openzeppelin/contracts/token/ERC20/extensions/draft-ERC20Permit.sol";
  *   - No code changes needed in other contracts
  */
 contract MockUSDCV2 is ERC20, ERC20Permit {
-    // Addresses allowed to mint (TokenMessenger on this chain)
+    // Addresses allowed to mint (e.g. the deployer, faucets, MockAaveSpoke, test contracts)
     mapping(address => bool) public minters;
 
     // Owner for configuration
@@ -47,7 +47,7 @@ contract MockUSDCV2 is ERC20, ERC20Permit {
     }
 
     /**
-     * @notice Add a minter (e.g., TokenMessenger)
+     * @notice Add a minter (e.g., a faucet or MockAaveSpoke)
      */
     function addMinter(address minter) external onlyOwner {
         minters[minter] = true;
@@ -64,7 +64,7 @@ contract MockUSDCV2 is ERC20, ERC20Permit {
 
     /**
      * @notice Mint tokens
-     * @dev Called by TokenMessenger when receiving cross-chain transfers
+     * @dev Called by minters, e.g. the deployer for initial funding, faucets, and MockAaveSpoke for yield
      */
     function mint(address to, uint256 amount) external onlyMinter {
         _mint(to, amount);
@@ -72,7 +72,7 @@ contract MockUSDCV2 is ERC20, ERC20Permit {
 
     /**
      * @notice Burn tokens from caller
-     * @dev Called by TokenMessenger when initiating cross-chain transfers
+     * @dev Anyone can burn their own balance
      */
     function burn(uint256 amount) external {
         _burn(msg.sender, amount);

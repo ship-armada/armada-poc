@@ -81,8 +81,8 @@ abstract contract PrivacyPoolStorage {
     uint120 public shieldFee;
 
     /// @notice DEPRECATED — unshield is free per spec.
-    /// @dev Slot retained for storage layout compatibility with the delegatecall modules
-    ///      (removing it would shift `nftFee` and every subsequent slot). Always 0.
+    /// @dev Inert slot, kept in this layout (removal tracked in #699). Removing it shifts `nftFee`
+    ///      and every later slot, so it needs a fresh deployment of the router and all modules. Always 0.
     uint120 public unshieldFee;
 
     /// @notice NFT fee in basis points, default 0 for POC (required for SDK compatibility)
@@ -90,8 +90,8 @@ abstract contract PrivacyPoolStorage {
 
     /// @notice DEPRECATED — owner-set fee-exempt shield privilege. Superseded by the timelock-governed
     ///         `adapterRegistry` (issue #370): ShieldModule now derives shield-fee exemption from the
-    ///         registry, not this map. Slot retained (never removed/reordered) for storage-layout stability
-    ///         with the delegatecall modules; no longer read or written. Always the zero default.
+    ///         registry, not this map. Inert slot, kept in this layout (removal tracked in #699); no
+    ///         longer read or written. Always the zero default.
     mapping(address => bool) public privilegedShieldCallers;
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -150,8 +150,7 @@ abstract contract PrivacyPoolStorage {
     mapping(uint256 => mapping(uint256 => VerifyingKey)) internal verificationKeys;
 
     /// @notice DEPRECATED — the removed testing-mode proof bypass (#633). Nothing writes it, so it is
-    ///         always false. Retained so no later slot shifts (layout is shared with the modules);
-    ///         the getter is kept for compatibility.
+    ///         always false. Inert slot, kept in this layout with its getter (removal tracked in #699).
     bool public testingMode;
 
     // ══════════════════════════════════════════════════════════════════════════

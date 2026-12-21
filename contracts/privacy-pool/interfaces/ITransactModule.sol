@@ -2,7 +2,6 @@
 pragma solidity ^0.8.17;
 
 import "../types/PoolTypes.sol";
-import "../types/CCTPTypes.sol";
 
 /**
  * @title ITransactModule
@@ -41,47 +40,11 @@ interface ITransactModule {
     event Nullified(uint16 treeNumber, bytes32[] nullifier);
 
     /**
-     * @notice Emitted when an atomic cross-chain unshield is initiated
-     * @param destinationDomain CCTP domain of destination chain
-     * @param recipient Final recipient address on destination chain
-     * @param amount Amount being unshielded (after fees)
-     * @param nonce CCTP message nonce
-     */
-    event CrossChainUnshieldInitiated(
-        uint32 indexed destinationDomain,
-        address indexed recipient,
-        uint256 amount,
-        uint64 nonce
-    );
-
-    /**
-     * @notice Execute private transactions (transfers and/or local unshields)
+     * @notice Execute private transactions (transfers and/or unshields)
      * @dev Validates proofs, nullifies inputs, creates new commitments
-     *      For local unshields, transfers tokens to recipient
+     *      For unshields, transfers tokens to the recipient
      *
      * @param _transactions Array of transactions to process
      */
     function transact(Transaction[] calldata _transactions) external;
-
-    /**
-     * @notice Atomic cross-chain unshield
-     * @dev Validates proof on Hub, nullifies inputs, then burns via CCTP to Client.
-     *      Client will receive CCTP message and forward USDC to finalRecipient.
-     *
-     * @param _transaction Transaction with unshield proof
-     * @param destinationDomain Client chain's CCTP domain
-     * @param finalRecipient Address to receive USDC on client chain
-     * @param maxFee Maximum CCTP relayer fee in USDC raw units (deducted from burn amount at protocol level, 0 = no fee)
-     * @param uniqueNonce Opaque per-tx marker echoed into the CCTP hookData for off-chain delivery matching (issue #287)
-     * @return nonce CCTP message nonce for tracking
-     * @dev The CCTP destinationCaller is pinned to remoteHookRouters[destinationDomain] at the contract
-     *      level — it is not caller-supplied.
-     */
-    function atomicCrossChainUnshield(
-        Transaction calldata _transaction,
-        uint32 destinationDomain,
-        address finalRecipient,
-        uint256 maxFee,
-        bytes32 uniqueNonce
-    ) external returns (uint64 nonce);
 }

@@ -1,13 +1,14 @@
+// ABOUTME: Gas benchmarks for the privacy pool's shield, transact and unshield paths.
+// ABOUTME: Runs against the test-only PrivacyPoolProofBypass, so SNARK verification cost is excluded.
 /**
  * Privacy Pool Gas Profiling
  *
  * Benchmarks gas consumption for key privacy pool operations:
  * 1. Shield gas scaling (1, 5, 10, 20 shields per call)
  * 2. Transact gas (single and batched)
- * 3. Cross-chain shield gas (Client-side CCTP burn + Hub-side receive)
- * 4. Cross-chain unshield gas (atomicCrossChainUnshield)
- * 5. Merkle insertion gas at various fill levels
- * 6. Delegatecall overhead (router vs direct module call)
+ * 3. Transact with local unshield
+ * 4. Merkle insertion gas at various fill levels
+ * 5. Delegatecall overhead (router vs direct module call)
  */
 
 import { expect } from "chai";
@@ -27,45 +28,23 @@ import {
   TESTING_ARTIFACT_CONFIGS,
 } from "../lib/artifacts";
 
-const DOMAINS = { hub: 100, client: 101 };
-
-const CCTP_BINDING_DOMAIN_TAG = ethers.keccak256(ethers.toUtf8Bytes("ArmadaCCTPUnshield.v1"));
-// CCTPBindingLib.encode(recipient, domain, maxFee) — adaptParams binding for xchain unshield (#364/#378).
-function encodeCctpBinding(recipient: string, domain: number, maxFee: bigint): string {
-  return ethers.keccak256(
-    ethers.AbiCoder.defaultAbiCoder().encode(
-      ["bytes32", "address", "uint32", "uint256"],
-      [CCTP_BINDING_DOMAIN_TAG, recipient, domain, maxFee]
-    )
-  );
-}
 const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 
 describe("Privacy Pool Gas Profiling", function () {
-  let hubUsdc: Contract;
-  let hubTokenMessenger: Contract;
-  let hubMessageTransmitter: Contract;
+  let usdc: Contract;
   let privacyPool: Contract;
   let merkleModule: Contract;
   let verifierModule: Contract;
   let shieldModule: Contract;
   let transactModule: Contract;
 
-  let clientUsdc: Contract;
-  let clientTokenMessenger: Contract;
-  let clientMessageTransmitter: Contract;
-  let privacyPoolClient: Contract;
-
   let deployer: Signer;
   let alice: Signer;
   let bob: Signer;
-  let relayer: Signer;
 
   let deployerAddress: string;
   let aliceAddress: string;
   let privacyPoolAddress: string;
-  let clientAddress: string;
-  let relayerAddress: string;
 
   let poseidon: any;
   let F: any;
@@ -78,29 +57,16 @@ describe("Privacy Pool Gas Profiling", function () {
   }
 
   before(async function () {
-    [deployer, alice, bob, relayer] = await ethers.getSigners();
+    [deployer, alice, bob] = await ethers.getSigners();
     deployerAddress = await deployer.getAddress();
     aliceAddress = await alice.getAddress();
-    relayerAddress = await relayer.getAddress();
 
     poseidon = await buildPoseidon();
     F = poseidon.F;
 
-    // ──── Deploy Hub Chain ────
+    // ──── Deploy USDC ────
     const MockUSDCV2 = await ethers.getContractFactory("MockUSDCV2");
-    hubUsdc = await MockUSDCV2.deploy("Mock USDC", "USDC");
-
-    const MockMessageTransmitterV2 = await ethers.getContractFactory("MockMessageTransmitterV2");
-    hubMessageTransmitter = await MockMessageTransmitterV2.deploy(DOMAINS.hub, relayerAddress);
-
-    const MockTokenMessengerV2 = await ethers.getContractFactory("MockTokenMessengerV2");
-    hubTokenMessenger = await MockTokenMessengerV2.deploy(
-      await hubMessageTransmitter.getAddress(),
-      await hubUsdc.getAddress(),
-      DOMAINS.hub
-    );
-    await hubMessageTransmitter.setTokenMessenger(await hubTokenMessenger.getAddress());
-    await hubUsdc.addMinter(await hubTokenMessenger.getAddress());
+    usdc = await MockUSDCV2.deploy("Mock USDC", "USDC");
 
     // Deploy Poseidon libraries
     const poseidonT3Tx = await deployer.sendTransaction({ data: poseidonBytecode.PoseidonT3.bytecode });
@@ -125,10 +91,7 @@ describe("Privacy Pool Gas Profiling", function () {
       await transactModule.getAddress(),
       await merkleModule.getAddress(),
       await verifierModule.getAddress(),
-      await hubTokenMessenger.getAddress(),
-      await hubMessageTransmitter.getAddress(),
-      await hubUsdc.getAddress(),
-      DOMAINS.hub,
+      await usdc.getAddress(),
       deployerAddress,
       deployerAddress
     );
@@ -137,41 +100,6 @@ describe("Privacy Pool Gas Profiling", function () {
     await privacyPool.setSkipProofVerification(true);
     await privacyPool.setShieldFee(50); // 0.50%
 
-    // ──── Deploy Client Chain ────
-    clientUsdc = await MockUSDCV2.deploy("Mock USDC", "USDC");
-    clientMessageTransmitter = await MockMessageTransmitterV2.deploy(DOMAINS.client, relayerAddress);
-    clientTokenMessenger = await MockTokenMessengerV2.deploy(
-      await clientMessageTransmitter.getAddress(),
-      await clientUsdc.getAddress(),
-      DOMAINS.client
-    );
-    await clientMessageTransmitter.setTokenMessenger(await clientTokenMessenger.getAddress());
-    await clientUsdc.addMinter(await clientTokenMessenger.getAddress());
-
-    const PrivacyPoolClient = await ethers.getContractFactory("PrivacyPoolClient");
-    privacyPoolClient = await PrivacyPoolClient.deploy();
-    clientAddress = await privacyPoolClient.getAddress();
-
-    await privacyPoolClient.initialize(
-      await clientTokenMessenger.getAddress(),
-      await clientMessageTransmitter.getAddress(),
-      await clientUsdc.getAddress(),
-      DOMAINS.client,
-      DOMAINS.hub,
-      ethers.zeroPadValue(privacyPoolAddress, 32),
-      deployerAddress
-    );
-
-    // Link deployments
-    await privacyPool.setRemotePool(DOMAINS.client, ethers.zeroPadValue(clientAddress, 32));
-    await hubTokenMessenger.setRemoteTokenMessenger(DOMAINS.client, ethers.zeroPadValue(await clientTokenMessenger.getAddress(), 32));
-    await clientTokenMessenger.setRemoteTokenMessenger(DOMAINS.hub, ethers.zeroPadValue(await hubTokenMessenger.getAddress(), 32));
-
-    // Pin the CCTP destinationCaller (issue #64). This gas benchmark relays by calling
-    // receiveMessage directly from `relayer` (no CCTPHookRouter), so the pinned destinationCaller
-    // must equal the relayer for the mock's `destinationCaller == msg.sender` check to pass.
-    await privacyPoolClient.setHubHookRouter(ethers.zeroPadValue(relayerAddress, 32));
-    await privacyPool.setRemoteHookRouter(DOMAINS.client, ethers.zeroPadValue(relayerAddress, 32));
   });
 
   // ═══════════════════════════════════════════════════════════════════
@@ -213,7 +141,6 @@ describe("Privacy Pool Gas Profiling", function () {
     unshield?: number;
     unshieldPreimage?: any;
     ciphertextCount?: number;
-    adaptParams?: string;
   }) {
     const unshieldType = opts.unshield ?? 0;
     const ciphertextCount = opts.ciphertextCount ??
@@ -238,7 +165,7 @@ describe("Privacy Pool Gas Profiling", function () {
         unshield: unshieldType,
         chainID: 31337,
         adaptContract: ethers.ZeroAddress,
-        adaptParams: opts.adaptParams ?? ethers.ZeroHash,
+        adaptParams: ethers.ZeroHash,
         commitmentCiphertext: ciphertext,
       },
       unshieldPreimage: opts.unshieldPreimage ?? {
@@ -250,9 +177,9 @@ describe("Privacy Pool Gas Profiling", function () {
   }
 
   async function shieldAndGetRoot(amount: bigint, npkSeed?: string): Promise<string> {
-    const usdcAddr = await hubUsdc.getAddress();
-    await hubUsdc.mint(aliceAddress, amount);
-    await hubUsdc.connect(alice).approve(privacyPoolAddress, amount);
+    const usdcAddr = await usdc.getAddress();
+    await usdc.mint(aliceAddress, amount);
+    await usdc.connect(alice).approve(privacyPoolAddress, amount);
     await privacyPool.connect(alice).shield([makeShieldRequest(usdcAddr, amount, npkSeed)], ethers.ZeroAddress);
     return await privacyPool.merkleRoot();
   }
@@ -266,11 +193,11 @@ describe("Privacy Pool Gas Profiling", function () {
 
     for (const count of [1, 5, 10, 20]) {
       it(`shield ${count} tokens in single call`, async function () {
-        const usdcAddr = await hubUsdc.getAddress();
+        const usdcAddr = await usdc.getAddress();
         const totalAmount = AMOUNT_PER_SHIELD * BigInt(count);
 
-        await hubUsdc.mint(aliceAddress, totalAmount);
-        await hubUsdc.connect(alice).approve(privacyPoolAddress, totalAmount);
+        await usdc.mint(aliceAddress, totalAmount);
+        await usdc.connect(alice).approve(privacyPoolAddress, totalAmount);
 
         const requests = Array.from({ length: count }, (_, i) =>
           makeShieldRequest(usdcAddr, AMOUNT_PER_SHIELD, `shield-gas-${count}-${i}`)
@@ -335,7 +262,7 @@ describe("Privacy Pool Gas Profiling", function () {
 
   describe("Transact + Unshield Gas", function () {
     it("transact with local unshield (NORMAL)", async function () {
-      const usdcAddr = await hubUsdc.getAddress();
+      const usdcAddr = await usdc.getAddress();
       const shieldAmount = ethers.parseUnits("100", 6);
       const unshieldValue = ethers.parseUnits("50", 6);
 
@@ -368,108 +295,16 @@ describe("Privacy Pool Gas Profiling", function () {
   });
 
   // ═══════════════════════════════════════════════════════════════════
-  // BENCHMARK 4: Cross-chain shield gas
-  // ═══════════════════════════════════════════════════════════════════
-
-  describe("Cross-Chain Shield Gas", function () {
-    it("client-side CCTP burn (crossChainShield)", async function () {
-      const amount = ethers.parseUnits("50", 6);
-      await clientUsdc.mint(aliceAddress, amount);
-      await clientUsdc.connect(alice).approve(clientAddress, amount);
-
-      const npk = validNpk("cctp-gas-shield");
-      const encBundle: [string, string, string] = [
-        ethers.keccak256(ethers.toUtf8Bytes("cctp-enc1")),
-        ethers.keccak256(ethers.toUtf8Bytes("cctp-enc2")),
-        ethers.keccak256(ethers.toUtf8Bytes("cctp-enc3")),
-      ];
-      const shieldKey = ethers.keccak256(ethers.toUtf8Bytes("cctp-key"));
-
-      const tx = await privacyPoolClient.connect(alice).crossChainShield(
-        amount, 0, 0, npk, encBundle, shieldKey, ethers.ZeroAddress);
-      const receipt = await tx.wait();
-      recordGas("crossChainShield (client-side)", Number(receipt!.gasUsed));
-
-      // Extract full MessageV2 from MessageSent(bytes) event and relay to Hub
-      const transmitterInterface = clientMessageTransmitter.interface;
-      let encodedMessage: string | undefined;
-      for (const log of receipt!.logs) {
-        try {
-          const parsed = transmitterInterface.parseLog(log);
-          if (parsed?.name === "MessageSent") {
-            encodedMessage = parsed.args.message;
-            break;
-          }
-        } catch { /* skip */ }
-      }
-
-      const relayTx = await hubMessageTransmitter.connect(relayer).receiveMessage(encodedMessage!, "0x");
-      const relayReceipt = await relayTx.wait();
-      recordGas("receiveMessage (hub-side shield)", Number(relayReceipt!.gasUsed));
-    });
-  });
-
-  // ═══════════════════════════════════════════════════════════════════
-  // BENCHMARK 5: Cross-chain unshield gas
-  // ═══════════════════════════════════════════════════════════════════
-
-  describe("Cross-Chain Unshield Gas", function () {
-    it("atomicCrossChainUnshield", async function () {
-      const usdcAddr = await hubUsdc.getAddress();
-      const shieldAmount = ethers.parseUnits("100", 6);
-      const unshieldValue = ethers.parseUnits("50", 6);
-
-      const root = await shieldAndGetRoot(shieldAmount, "atomic-unshield-gas");
-
-      const bobAddr = await bob.getAddress();
-      // A cross-chain unshield pays out to the pool, which burns via CCTP; Bob is the
-      // destination recipient, bound in adaptParams.
-      const npkBigInt = BigInt(privacyPoolAddress);
-      const tokenId = BigInt(usdcAddr);
-      const unshieldCommitHash = computeCommitmentHash(npkBigInt, tokenId, unshieldValue);
-
-      const changeCommit = ethers.keccak256(ethers.toUtf8Bytes("atomic-unshield-gas-change"));
-
-      const txData = makeTransaction({
-        merkleRoot: root,
-        nullifiers: [ethers.keccak256(ethers.toUtf8Bytes("atomic-unshield-gas-null"))],
-        commitments: [changeCommit, unshieldCommitHash],
-        unshield: 1,
-        adaptParams: encodeCctpBinding(bobAddr, DOMAINS.client, 0n),
-        unshieldPreimage: {
-          npk: ethers.zeroPadValue(privacyPoolAddress, 32),
-          token: { tokenType: 0, tokenAddress: usdcAddr, tokenSubID: 0 },
-          value: unshieldValue,
-        },
-      });
-
-      // Approve USDC for CCTP burn
-      const poolUsdcBalance = await hubUsdc.balanceOf(privacyPoolAddress);
-      await hubUsdc.mint(privacyPoolAddress, unshieldValue); // ensure pool has enough
-
-      const tx = await privacyPool.atomicCrossChainUnshield(
-        txData,
-        DOMAINS.client,
-        bobAddr,
-        0, // maxFee
-        ethers.ZeroHash
-      );
-      const receipt = await tx.wait();
-      recordGas("atomicCrossChainUnshield", Number(receipt!.gasUsed));
-    });
-  });
-
-  // ═══════════════════════════════════════════════════════════════════
-  // BENCHMARK 6: Merkle insertion at different fill levels
+  // BENCHMARK 4: Merkle insertion at different fill levels
   // ═══════════════════════════════════════════════════════════════════
 
   describe("Merkle Insertion Gas at Fill Levels", function () {
     it("shield at near-empty tree (< 10 leaves)", async function () {
       // Tree should be nearly empty from prior tests
-      const usdcAddr = await hubUsdc.getAddress();
+      const usdcAddr = await usdc.getAddress();
       const amount = ethers.parseUnits("10", 6);
-      await hubUsdc.mint(aliceAddress, amount);
-      await hubUsdc.connect(alice).approve(privacyPoolAddress, amount);
+      await usdc.mint(aliceAddress, amount);
+      await usdc.connect(alice).approve(privacyPoolAddress, amount);
 
       const tx = await privacyPool.connect(alice).shield([makeShieldRequest(usdcAddr, amount, "merkle-near-empty")], ethers.ZeroAddress);
       const receipt = await tx.wait();
@@ -478,14 +313,14 @@ describe("Privacy Pool Gas Profiling", function () {
 
     it("shield after 50 insertions", async function () {
       // Insert 50 shields to fill tree a bit
-      const usdcAddr = await hubUsdc.getAddress();
+      const usdcAddr = await usdc.getAddress();
       const batchAmount = ethers.parseUnits("1", 6);
 
       for (let i = 0; i < 5; i++) {
         const batchSize = 10;
         const totalAmount = batchAmount * BigInt(batchSize);
-        await hubUsdc.mint(aliceAddress, totalAmount);
-        await hubUsdc.connect(alice).approve(privacyPoolAddress, totalAmount);
+        await usdc.mint(aliceAddress, totalAmount);
+        await usdc.connect(alice).approve(privacyPoolAddress, totalAmount);
 
         const requests = Array.from({ length: batchSize }, (_, j) =>
           makeShieldRequest(usdcAddr, batchAmount, `fill-50-${i}-${j}`)
@@ -495,8 +330,8 @@ describe("Privacy Pool Gas Profiling", function () {
 
       // Now measure a single shield at this fill level
       const amount = ethers.parseUnits("10", 6);
-      await hubUsdc.mint(aliceAddress, amount);
-      await hubUsdc.connect(alice).approve(privacyPoolAddress, amount);
+      await usdc.mint(aliceAddress, amount);
+      await usdc.connect(alice).approve(privacyPoolAddress, amount);
 
       const tx = await privacyPool.connect(alice).shield([makeShieldRequest(usdcAddr, amount, "merkle-after-50")], ethers.ZeroAddress);
       const receipt = await tx.wait();

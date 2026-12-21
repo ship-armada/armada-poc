@@ -2,7 +2,6 @@
 pragma solidity ^0.8.17;
 
 import "../types/PoolTypes.sol";
-import "../types/CCTPTypes.sol";
 
 /**
  * @title IShieldModule
@@ -27,20 +26,10 @@ interface IShieldModule {
     );
 
     /**
-     * @notice Shield tokens locally (user on Hub chain)
+     * @notice Shield tokens into the pool
      * @dev Transfers tokens from sender, creates commitments, inserts into merkle tree
      * @param _shieldRequests Array of shield requests to process
      * @param integrator Integrator address for fee split (address(0) for no integrator)
      */
     function shield(ShieldRequest[] calldata _shieldRequests, address integrator) external;
-
-    /**
-     * @notice Process an incoming cross-chain shield from a Client
-     * @dev Called by Router when CCTP message arrives with MessageType.SHIELD
-     *      USDC has already been minted to the PrivacyPool by CCTP
-     *
-     * @param amount Amount of USDC received (from CCTP)
-     * @param datas Shield note array from the CCTP payload (index 0 is the recipient note)
-     */
-    function processIncomingShield(uint256 amount, ShieldData[] calldata datas) external;
 }

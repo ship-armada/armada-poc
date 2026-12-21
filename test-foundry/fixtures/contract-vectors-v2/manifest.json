@@ -1,15 +1,14 @@
 {
   "version": 2,
-  "generatedAt": "2026-10-29T01:20:13.121Z",
+  "generatedAt": "2026-12-21T17:59:53.534Z",
   "generator": "scripts/contract-vectors/capture-v2.ts",
   "network": {
-    "name": "local fixturenet (Anvil hub chain, mock CCTP)",
+    "name": "local fixturenet (Anvil hub chain)",
     "chainId": 31337,
-    "rpc": "http://localhost:8545",
-    "hubDomain": 100
+    "rpc": "http://localhost:8545"
   },
   "proofPolicy": {
-    "summary": "No vector needs a proof. The unshield vectors, which ran under the pool's testing-mode proof bypass, were dropped when testing mode was removed (#633); their behavior is covered by the Foundry and Hardhat suites."
+    "summary": "No vector needs a proof. The pool is single-chain (#681); unshield behavior needs proofs and is covered by the Foundry and Hardhat suites."
   },
   "bootCommands": [
     "anvil --port 8545 --chain-id 31337 --block-time 1 --accounts 200",
@@ -29,19 +28,15 @@
     "ALICE": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
     "BOB": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
     "CAROL": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
-    "TREASURY": "0x610178dA211FEF7D417bC0e6FeD39F05609AD788",
-    "POOL": "0xE6E340D132b5f46d1e472DebcD681B2aBc16e57E",
-    "VERIFIER_MODULE": "0x09635F643e140090A9A8Dcd712eD6285858ceBef",
-    "HOOK_ROUTER": "0x84eA74d481Ee0A5332c457a4d796187F6Ba67fEB",
-    "TOKEN_MESSENGER": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
-    "MESSAGE_TRANSMITTER": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "TREASURY": "0x0165878A594ca255338adfa4d48449f69242Eb8F",
+    "POOL": "0x7a2088a1bFc9d81c55368AE168C2C02570cB814F",
+    "VERIFIER_MODULE": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
     "USDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-    "FEE_MODULE": "0x7bc06c482DEAd17c0e297aFbC32f6e63d3846650",
-    "CLIENT_POOL": "0x0000000000000000000000000000000000C11EA7",
-    "MOCK_PAUSE": "0x162A433068F51e18b7d13932F27e66a3f99E6890",
-    "MOCK_FEE_MODULE": "0x922D6956C99E12DFeB3224DEA977D0939758A1Fe",
-    "MOCK_ADAPTER_REGISTRY": "0x5081a39b8A5f0E35a8D959395a630b68B74Dd30f",
-    "MALICIOUS_TOKEN": "0x1fA02b2d6A771842690194Cf62D91bdd92BfE28d"
+    "FEE_MODULE": "0xb7278A61aa25c888815aFC32Ad3cC52fF24fE575",
+    "MOCK_PAUSE": "0xc351628EB244ec633d5f21fBD6621e1a683B1181",
+    "MOCK_FEE_MODULE": "0xFD471836031dc5108809D173A067e8486B9047A3",
+    "MOCK_ADAPTER_REGISTRY": "0xcbEAF3BDe82155F56486Fb5a1072cb8baAf547cc",
+    "MALICIOUS_TOKEN": "0x1429859428C0aBc9C2C47C8Ee9FBaf82cFA0F20f"
   },
   "notes": [
     "Delta corpus for the post-drift behavior (main absorbed M0-era fixes after the v1 corpus): replay against the rewritten contracts is the post-drift equivalence gate.",
@@ -58,35 +53,6 @@
       "outcome": "revert",
       "revertReason": "PrivacyPool: use fee module",
       "description": "Owner's flat shield-fee change is rejected while the fee module is wired (D-24, #155): the flat fee applies only without a fee module."
-    },
-    {
-      "id": "v2-admin-set-remote-pool",
-      "file": "v2-admin-set-remote-pool.json",
-      "category": "admin",
-      "dependsOn": [],
-      "proofsBypassed": false,
-      "outcome": "success",
-      "description": "Owner registers a remote pool on domain 101 (client chain)."
-    },
-    {
-      "id": "v2-admin-set-remote-hook-router",
-      "file": "v2-admin-set-remote-hook-router.json",
-      "category": "admin",
-      "dependsOn": [
-        "v2-admin-set-remote-pool"
-      ],
-      "proofsBypassed": false,
-      "outcome": "success",
-      "description": "Owner pins the destinationCaller for domain 101 to the hub hook router bytes32 (D-16): outbound burns can only be delivered through the destination chain's CCTPHookRouter."
-    },
-    {
-      "id": "v2-admin-set-remote-pool-102",
-      "file": "v2-admin-set-remote-pool-102.json",
-      "category": "admin",
-      "dependsOn": [],
-      "proofsBypassed": false,
-      "outcome": "success",
-      "description": "Owner registers a remote pool on domain 102 but deliberately leaves its remoteHookRouters entry unset."
     },
     {
       "id": "v2-admin-set-adapter-registry",
@@ -162,7 +128,7 @@
       "proofsBypassed": false,
       "outcome": "revert",
       "revertReason": "PrivacyPool: cannot block USDC",
-      "description": "Blocking the pool's core USDC asset reverts — in-flight cross-chain shields must stay deliverable (D-18)."
+      "description": "Blocking the pool's core USDC asset reverts — the owner's blocklist power can never stop USDC deposits (D-18, #369)."
     },
     {
       "id": "v2-admin-remove-from-blocklist",
@@ -175,50 +141,6 @@
       "proofsBypassed": false,
       "outcome": "success",
       "description": "Owner removes the block (idempotent cleanup; end state: blocklist empty)."
-    },
-    {
-      "id": "v2-admin-set-hook-router",
-      "file": "v2-admin-set-hook-router.json",
-      "category": "admin",
-      "dependsOn": [],
-      "proofsBypassed": false,
-      "outcome": "success",
-      "description": "Owner wires the CCTPHookRouter into the pool (required for inbound cross-chain shields)."
-    },
-    {
-      "id": "v2-cctp-set-mock-relayer",
-      "file": "v2-cctp-set-mock-relayer.json",
-      "category": "cctp-config",
-      "dependsOn": [
-        "v2-admin-set-hook-router"
-      ],
-      "proofsBypassed": false,
-      "outcome": "success",
-      "description": "Mock-CCTP wiring: point the hub MockMessageTransmitterV2's relayer at the CCTPHookRouter so relayWithHook can call receiveMessage."
-    },
-    {
-      "id": "v2-shieldin-multi-note",
-      "file": "v2-shieldin-multi-note.json",
-      "category": "shield-in",
-      "dependsOn": [
-        "v2-admin-set-hook-router",
-        "v2-cctp-set-mock-relayer"
-      ],
-      "proofsBypassed": false,
-      "outcome": "success",
-      "description": "Multi-note cross-chain shield-in (D-15): 500 USDC gross, 2 USDC CCTP fee; note[0] (recipient) is credited 498-5=493, note[1] (relayer fee note) mints at full 5; ONE Shield event with both commitments."
-    },
-    {
-      "id": "v2-shieldin-no-notes-revert",
-      "file": "v2-shieldin-no-notes-revert.json",
-      "category": "shield-in",
-      "dependsOn": [
-        "v2-shieldin-multi-note"
-      ],
-      "proofsBypassed": false,
-      "outcome": "revert",
-      "revertReason": "ShieldModule: no shield notes",
-      "description": "Empty ShieldData[] reverts (spec §7.2 step 2)."
     },
     {
       "id": "v2-initialize-nondeployer-revert",

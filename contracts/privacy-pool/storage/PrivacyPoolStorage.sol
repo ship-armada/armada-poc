@@ -5,13 +5,14 @@ import "../types/PoolTypes.sol";
 
 /**
  * @title PrivacyPoolStorage
- * @notice Shared storage layout for Hub PrivacyPool and all modules
- * @dev ALL modules inherit this contract. Storage slots MUST remain stable.
+ * @notice Shared storage layout for PrivacyPool and all modules
+ * @dev ALL modules inherit this contract. Storage slots MUST remain stable within a deployment.
  *
  *      CRITICAL: When adding new state variables:
  *      - Add at the END of the contract (before __gap)
  *      - Decrement __gap size by the number of slots used
- *      - NEVER remove or reorder existing variables
+ *      - NEVER remove or reorder variables of a deployed layout: the router and every module
+ *        share these slots, so a layout change requires a fresh deployment of all of them
  *
  *      This contract is used with delegatecall - the Router holds all state,
  *      and modules execute logic against the Router's storage.
@@ -43,8 +44,7 @@ abstract contract PrivacyPoolStorage {
     ///      custody (Shield/Transact) or proof/tree logic (Verifier/Merkle); a swappable module
     ///      would let the owner redirect funds or accept forged proofs, reintroducing the trust
     ///      assumption rejected in issue #55. Mutable configuration lives in the setters on
-    ///      PrivacyPool (fees, adapter registry (set-once), hook router (set-once), remote hook routers,
-    ///      fee module, pause controller). NOTE: the VerifierModule contract is immutable, but its verification KEYS
+    ///      PrivacyPool (fees, adapter registry (set-once), fee module, pause controller). NOTE: the VerifierModule contract is immutable, but its verification KEYS
     ///      remain owner-settable via setVerificationKey (needed for circuit/key upgrades) — that
     ///      key-custody risk depends on who owns the pool: #349 added a two-step ownership transfer,
     ///      and handing ownership to governance is tracked in #381. See .claude/ARCHITECTURE_NOTES.md.
@@ -62,24 +62,11 @@ abstract contract PrivacyPoolStorage {
     address public verifierModule;
 
     // ══════════════════════════════════════════════════════════════════════════
-    // CCTP CONFIGURATION
+    // TOKENS
     // ══════════════════════════════════════════════════════════════════════════
-
-    /// @notice CCTP TokenMessenger contract address (ITokenMessengerV2)
-    address public tokenMessenger;
-
-    /// @notice CCTP MessageTransmitter contract address (IMessageTransmitterV2)
-    address public messageTransmitter;
 
     /// @notice USDC token address on this chain
     address public usdc;
-
-    /// @notice This chain's CCTP domain ID
-    uint32 public localDomain;
-
-    /// @notice Mapping of remote CCTP domain -> remote PrivacyPool/Client address (as bytes32)
-    /// @dev Addresses are stored as bytes32 for CCTP compatibility
-    mapping(uint32 => bytes32) public remotePools;
 
     // ══════════════════════════════════════════════════════════════════════════
     // TREASURY & FEES (deferred for POC - all set to 0)
@@ -183,13 +170,6 @@ abstract contract PrivacyPoolStorage {
     /// @notice Whether the contract has been initialized
     bool public initialized;
 
-    /// @notice CCTP Hook Router address (authorized to call handleReceiveFinalizedMessage)
-    address public hookRouter;
-
-    /// @notice Default finality threshold for outbound CCTP burns (STANDARD=2000, FAST=1000)
-    /// @dev Used by TransactModule for cross-chain unshields. Shields use per-transaction choice.
-    uint32 public defaultFinalityThreshold;
-
     /// @notice Shield pause controller contract address (governance concern, external to pool)
     /// @dev ShieldModule calls IShieldPauseController(shieldPauseContract).shieldsPaused()
     ///      to check if shields are paused. When address(0), shields are never paused.
@@ -199,17 +179,10 @@ abstract contract PrivacyPoolStorage {
     /// @dev When address(0), ShieldModule falls back to the flat shieldFee calculation.
     address public feeModule;
 
-    /// @notice CCTP hook router on each remote (destination) domain, as bytes32.
-    /// @dev Used as the CCTP `destinationCaller` for outbound unshield burns so the message can only be
-    ///      delivered through that chain's CCTPHookRouter (which fires the mint hook). Pinning this at the
-    ///      contract level removes the caller-supplied `destinationCaller` footgun: bytes32(0) would let
-    ///      any third party call receiveMessage directly, skip the hook, and strand the funds.
-    mapping(uint32 => bytes32) public remoteHookRouters;
-
     /// @notice Reentrancy guard status for the router's state-changing entry points.
     /// @dev 0 = NOT_ENTERED, 1 = ENTERED. 0-based so a fresh slot needs no constructor init and the
     ///      value lives in shared pool storage (per the "all pool state in PrivacyPoolStorage" rule).
-    ///      Used by PrivacyPool's nonReentrant modifier on shield / transact / atomicCrossChainUnshield.
+    ///      Used by PrivacyPool's nonReentrant modifier on shield / transact.
     uint256 internal _reentrancyStatus;
 
     /// @notice Governance adapter registry (timelock-owned) that authoritatively determines which

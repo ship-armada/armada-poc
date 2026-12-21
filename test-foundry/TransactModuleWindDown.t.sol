@@ -12,7 +12,6 @@ import "../contracts/privacy-pool/modules/MerkleModule.sol";
 import "../contracts/privacy-pool/modules/VerifierModule.sol";
 import "../contracts/governance/ShieldPauseController.sol";
 import "../contracts/cctp/MockUSDCV2.sol";
-import "../contracts/cctp/MockCCTPV2.sol";
 import "./helpers/PoseidonLinker.sol";
 
 /// @notice Minimal mock that satisfies IArmadaGovernorSC (securityCouncil() view)
@@ -31,8 +30,6 @@ contract TransactModuleWindDownTest is Test, PoseidonLinker {
     MerkleModule public merkleModule;
     VerifierModule public verifierModule;
     MockUSDCV2 public usdc;
-    MockTokenMessengerV2 public tokenMessenger;
-    MockMessageTransmitterV2 public messageTransmitter;
     ShieldPauseController public pauseController;
     MockGovernorSC public mockGovernor;
 
@@ -49,11 +46,8 @@ contract TransactModuleWindDownTest is Test, PoseidonLinker {
         owner = address(this);
         treasury = address(0xFEE);
 
-        // Deploy USDC + CCTP mocks
+        // Deploy USDC
         usdc = new MockUSDCV2("Mock USDC", "USDC");
-        messageTransmitter = new MockMessageTransmitterV2(0, owner);
-        tokenMessenger = new MockTokenMessengerV2(address(messageTransmitter), address(usdc), 0);
-        messageTransmitter.setTokenMessenger(address(tokenMessenger));
 
         // Deploy modules
         shieldModule = new ShieldModule();
@@ -68,10 +62,7 @@ contract TransactModuleWindDownTest is Test, PoseidonLinker {
             address(transactModule),
             address(merkleModule),
             address(verifierModule),
-            address(tokenMessenger),
-            address(messageTransmitter),
             address(usdc),
-            0, // localDomain
             owner,
             payable(treasury)
         );
@@ -202,25 +193,6 @@ contract TransactModuleWindDownTest is Test, PoseidonLinker {
             assertTrue(
                 keccak256(bytes(reason)) != keccak256(bytes("TransactModule: withdraw only")),
                 "Unshield should not be blocked by withdraw-only mode"
-            );
-        }
-    }
-
-    /// @notice atomicCrossChainUnshield does NOT revert with "withdraw only" after wind-down.
-    function test_atomicCrossChainUnshield_bypasses_withdrawOnlyGuard() public {
-        _activateWindDown();
-
-        // Register a remote pool so destination validation passes
-        pool.setRemotePool(1, bytes32(uint256(uint160(address(0xBE0BE0)))));
-
-        Transaction memory tx0 = _buildMinimalTransaction(UnshieldType.NORMAL);
-
-        try pool.atomicCrossChainUnshield(tx0, 1, address(0xBEEF), 0, bytes32(0)) {
-            // Success — guard didn't block
-        } catch Error(string memory reason) {
-            assertTrue(
-                keccak256(bytes(reason)) != keccak256(bytes("TransactModule: withdraw only")),
-                "Cross-chain unshield should not be blocked by withdraw-only mode"
             );
         }
     }

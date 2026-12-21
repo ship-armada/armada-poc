@@ -4,7 +4,7 @@ pragma solidity ^0.8.17;
 import "forge-std/Test.sol";
 
 /// @title PrivacyPoolFuzzTest — Stateless fuzz tests for privacy pool math
-/// @dev Tests the _getFee function and CCTP payload encoding in isolation.
+/// @dev Tests the _getFee function in isolation.
 contract PrivacyPoolFuzzTest is Test {
     uint120 private constant BASIS_POINTS = 10000;
 
@@ -112,47 +112,5 @@ contract PrivacyPoolFuzzTest is Test {
         if (amount >= (BASIS_POINTS + feeBP - 1) / feeBP) {
             assertGt(fee, 0, "Exclusive: fee should be > 0 for sufficiently large amount");
         }
-    }
-
-    // ═══════════════════════════════════════════════════════════════════
-    // CCTP PAYLOAD ENCODING (tested via raw ABI encoding)
-    // ═══════════════════════════════════════════════════════════════════
-
-    /// @notice Shield payload round-trip: encode → decode → identical
-    /// @dev Uses helper to avoid stack-too-deep (Solidity 0.8.17 without viaIR)
-    function testFuzz_shieldPayloadRoundTrip(bytes32 npk, uint120 value, bytes32 shieldKey) public pure {
-        bytes32 enc0 = keccak256(abi.encode(npk));
-        bytes32 enc1 = keccak256(abi.encode(value));
-        bytes32 enc2 = keccak256(abi.encode(shieldKey));
-
-        bytes memory shieldData = abi.encode(npk, value, enc0, enc1, enc2, shieldKey);
-        bytes memory payload = abi.encode(uint8(0), shieldData);
-
-        (uint8 messageType, bytes memory data) = abi.decode(payload, (uint8, bytes));
-        assertEq(messageType, 0, "Message type should be SHIELD");
-
-        _verifyShieldData(data, npk, value, shieldKey);
-    }
-
-    function _verifyShieldData(bytes memory data, bytes32 npk, uint120 value, bytes32 shieldKey) internal pure {
-        (bytes32 dNpk, uint120 dValue, , , , bytes32 dKey) =
-            abi.decode(data, (bytes32, uint120, bytes32, bytes32, bytes32, bytes32));
-        assertEq(dNpk, npk, "npk mismatch");
-        assertEq(dValue, value, "value mismatch");
-        assertEq(dKey, shieldKey, "shieldKey mismatch");
-    }
-
-    /// @notice Unshield payload round-trip: encode → decode → identical
-    function testFuzz_unshieldPayloadRoundTrip(address recipient) public pure {
-        // Encode as CCTPPayload (messageType=1 for UNSHIELD)
-        bytes memory unshieldData = abi.encode(recipient);
-        bytes memory innerPayload = abi.encode(uint8(1), unshieldData);
-
-        // Decode
-        (uint8 messageType, bytes memory data) = abi.decode(innerPayload, (uint8, bytes));
-        assertEq(messageType, 1, "Message type should be UNSHIELD");
-
-        address decodedRecipient = abi.decode(data, (address));
-        assertEq(decodedRecipient, recipient);
     }
 }

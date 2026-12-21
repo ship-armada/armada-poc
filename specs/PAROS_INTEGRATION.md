@@ -49,7 +49,7 @@ entire operating graph is public on-chain: who holds capital, where it routes, w
 fire, who gets paid.
 
 **Armada** supplies protected balances, private in-pool movement, in-pool Aave-USDC yield, and
-voluntary viewing-key disclosure — via the hub-and-spoke privacy pool and `@armada/sdk`.
+voluntary viewing-key disclosure — via the single-chain privacy pool and `@armada/sdk`.
 
 **The fit:** Paros produces exactly the transaction types the pool wants (recurring,
 USDC-native, latency-tolerant), and Paros customers already tolerate approval-gated,
@@ -74,10 +74,11 @@ customers change behaviour) is not proven. Treat the pilot (§11.3) as the deman
 
 ### 1.3 Scope note: single-chain v1
 
-This integration's v1 is **single-chain (hub only)**. It does not exercise Armada's CCTP
-hub-and-spoke cross-chain layer at all. That is a deliberate narrow start — but if Paros asks
-for multi-chain protected balances, that is the CCTP layer doing work this spec never scopes;
-flag it explicitly as new scope (the SDK's ops journal covers the client-side machinery, but
+This integration's v1 is **single-chain (hub only)**, as is the pool itself: Armada's CCTP
+hub-and-spoke cross-chain layer is archived at git tag `pre-launch-scope-cut` (see
+`ARCHIVED.md`). That is a deliberate narrow start — but if Paros asks for multi-chain protected
+balances, that needs a cross-chain layer this spec never scopes; flag it explicitly as new scope
+(the SDK's ops journal design covers the client-side machinery, but both the contracts and the
 integration design would be net-new).
 
 ---

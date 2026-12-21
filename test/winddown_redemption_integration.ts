@@ -1087,7 +1087,6 @@ const poseidonBytecode = JSON.parse(
 );
 
 const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
-const POOL_DOMAINS = { hub: 100 };
 
 describe("Wind-Down Pool Withdraw-Only Mode", function () {
   // Governance stack
@@ -1366,18 +1365,6 @@ describe("Wind-Down Pool Withdraw-Only Mode", function () {
       libraries: { PoseidonT4: poseidonT4Address },
     })).deploy();
 
-    // Deploy mock CCTP
-    const MockMessageTransmitterV2 = await ethers.getContractFactory("MockMessageTransmitterV2");
-    const hubMessageTransmitter = await MockMessageTransmitterV2.deploy(POOL_DOMAINS.hub, deployer.address);
-    const MockTokenMessengerV2 = await ethers.getContractFactory("MockTokenMessengerV2");
-    const hubTokenMessenger = await MockTokenMessengerV2.deploy(
-      await hubMessageTransmitter.getAddress(),
-      await hubUsdc.getAddress(),
-      POOL_DOMAINS.hub,
-    );
-    await hubMessageTransmitter.setTokenMessenger(await hubTokenMessenger.getAddress());
-    await hubUsdc.addMinter(await hubTokenMessenger.getAddress());
-
     // Deploy and initialize PrivacyPool
     // Test-only pool whose proof verification can be switched off (no proofs are generated here).
     const PrivacyPool = await ethers.getContractFactory("PrivacyPoolProofBypass");
@@ -1389,10 +1376,7 @@ describe("Wind-Down Pool Withdraw-Only Mode", function () {
       await transactModule.getAddress(),
       await merkleModule.getAddress(),
       await verifierModule.getAddress(),
-      await hubTokenMessenger.getAddress(),
-      await hubMessageTransmitter.getAddress(),
       await hubUsdc.getAddress(),
-      POOL_DOMAINS.hub,
       deployer.address,
       deployer.address,
     );

@@ -7,14 +7,14 @@
  * Phases:
  *   Phase 1: CCTP config (all chains)
  *   Phase 2: Governance + Crowdfund (hub only)
- *   Phase 3: Privacy Pool (hub + clients) — must follow Phase 2 (needs treasury address from governance)
+ *   Phase 3: Privacy Pool (hub only) — must follow Phase 2 (needs treasury address from governance)
  *   Phase 4: Mock Aave + Yield (hub only) — must follow Phase 2 (needs adapter registry from governance)
- *   Phase 5: Cross-chain linking — needs deployer to still own the YieldAdapter (setPrivacyPool)
+ *   Phase 5: Hub pool linking — needs deployer to still own the YieldAdapter (setPrivacyPool)
  *   Phase 6: Fee module + yield-ownership transfer to timelock — MUST follow Phase 5 because
  *            deploy_fee_module.ts transfers adapter ownership at the end, after which Phase 5's
  *            owner-gated adapter.setPrivacyPool() would revert.
- *   Phase 7: Gasless shield wrappers (hub + clients) — must follow Phase 3 (needs privacy-pool
- *            addresses). Independent of phases 4–6; placed last so existing phase numbers stay
+ *   Phase 7: Gasless shield wrapper (hub only) — must follow Phase 3 (needs the privacy-pool
+ *            address). Independent of phases 4–6; placed last so existing phase numbers stay
  *            stable.
  *
  * Prerequisites:
@@ -131,15 +131,6 @@ async function main() {
       "npx hardhat run scripts/deploy_privacy_pool.ts --network sepoliaHub",
       "Deploying Privacy Pool to Hub"
     );
-
-    if (!hubOnly) {
-      for (const client of config.clients) {
-        run(
-          `npx hardhat run scripts/deploy_privacy_pool.ts --network ${client.hardhatNetwork}`,
-          `Deploying PrivacyPoolClient to ${client.name}`
-        );
-      }
-    }
   }
 
   // ========== Phase 4: Yield Infrastructure (deploy only — no ownership transfer) ==========
@@ -162,16 +153,16 @@ async function main() {
     );
   }
 
-  // ========== Phase 5: Cross-Chain Linking ==========
+  // ========== Phase 5: Hub Pool Linking ==========
   // Calls adapter.setPrivacyPool() — requires deployer to still own the adapter.
   if (shouldRun(5)) {
     console.log("\n" + "#".repeat(60));
-    console.log("  PHASE 5: Cross-Chain Linking");
+    console.log("  PHASE 5: Hub Pool Linking");
     console.log("#".repeat(60));
 
     run(
       "npx hardhat run scripts/link_privacy_pool.ts --network sepoliaHub",
-      "Linking Privacy Pools across chains"
+      "Linking the Hub PrivacyPool"
     );
   }
 
@@ -190,28 +181,18 @@ async function main() {
     );
   }
 
-  // ========== Phase 7: Gasless Shield Wrappers ==========
-  // Depends only on Phase 3 (privacy-pool addresses + USDC). Owner = deployer; relayer EOA =
-  // deployer (matches relayer/config.ts::accounts.deployer). Wrappers expose setRelayer() so
-  // the relayer key can later split from the deployer without redeploying.
+  // ========== Phase 7: Gasless Shield Wrapper ==========
+  // Depends only on Phase 3 (privacy-pool address + USDC). The wrapper is permissionless: any
+  // relayer may submit, and it stores no owner or relayer address.
   if (shouldRun(7)) {
     console.log("\n" + "#".repeat(60));
-    console.log("  PHASE 7: Gasless Shield Wrappers");
+    console.log("  PHASE 7: Gasless Shield Wrapper");
     console.log("#".repeat(60));
 
     run(
       "npx hardhat run scripts/deploy_gasless_wrapper.ts --network sepoliaHub",
       "Deploying GaslessShieldWrapper (Hub)"
     );
-
-    if (!hubOnly) {
-      for (const client of config.clients) {
-        run(
-          `npx hardhat run scripts/deploy_gasless_wrapper.ts --network ${client.hardhatNetwork}`,
-          `Deploying GaslessShieldWrapperClient (${client.name})`
-        );
-      }
-    }
   }
 
   console.log("\n" + "=".repeat(60));
@@ -221,7 +202,7 @@ async function main() {
   console.log("Next steps:");
   console.log("  1. Fund deployer with testnet USDC: https://faucet.circle.com/");
   console.log("  2. Start relayer: npm run relayer:sepolia");
-  console.log("  3. Test cross-chain shield flow");
+  console.log("  3. Test the shield flow");
   console.log();
 }
 

@@ -6,10 +6,8 @@ import "@openzeppelin/contracts/token/ERC20/extensions/draft-ERC20Permit.sol";
 
 /**
  * @title MockUSDCV2
- * @notice Simple USDC mock for CCTP V2 testing with EIP-2612 permit support
- * @dev ERC20 token with mint/burn + permit (gasless approvals).
- *      The CCTP logic has been moved to MockTokenMessengerV2 and MockMessageTransmitterV2
- *      to match Circle's real architecture.
+ * @notice Simple USDC mock for local testing with EIP-2612 permit support
+ * @dev ERC20 token with mint/burn (minter list) + permit (gasless approvals).
  *
  * Permit support is required for Phase B's GaslessShieldWrapper (see
  * `.claude/RELAYER_MEDIATION_PLAN.md`). Real Sepolia USDC + mainnet USDC v2.2+ both implement

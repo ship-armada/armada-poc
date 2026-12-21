@@ -31,9 +31,9 @@ if grep -rIl "@author Railgun Contributors" contracts/ >/dev/null 2>&1; then
   fail=1
 fi
 
-if grep -rIl --include="*.sol" -i "railgun" contracts/privacy-pool/ contracts/GaslessShieldWrapper.sol contracts/GaslessShieldWrapperClient.sol contracts/yield/ >/dev/null 2>&1; then
+if grep -rIl --include="*.sol" -i "railgun" contracts/privacy-pool/ contracts/GaslessShieldWrapper.sol contracts/yield/ >/dev/null 2>&1; then
   echo "HYGIENE FAIL: legacy-protocol name reference in rewritten contracts:"
-  grep -rIl --include="*.sol" -i "railgun" contracts/privacy-pool/ contracts/GaslessShieldWrapper.sol contracts/GaslessShieldWrapperClient.sol contracts/yield/
+  grep -rIl --include="*.sol" -i "railgun" contracts/privacy-pool/ contracts/GaslessShieldWrapper.sol contracts/yield/
   fail=1
 fi
 

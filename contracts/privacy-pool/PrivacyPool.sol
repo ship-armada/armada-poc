@@ -10,24 +10,20 @@ import "./interfaces/IShieldModule.sol";
 import "./interfaces/ITransactModule.sol";
 import "./interfaces/IMerkleModule.sol";
 import "./interfaces/IVerifierModule.sol";
-import "./types/CCTPTypes.sol";
-import "../cctp/ICCTPV2.sol";
 import "./types/SnarkTypes.sol";
 
 /**
  * @title PrivacyPool
- * @notice Main entry point for privacy pool operations on the Hub chain
+ * @notice Main entry point for privacy pool operations
  * @dev Routes user calls to modules via delegatecall.
- *      Implements IMessageHandlerV2 to receive CCTP messages from Client chains.
  *
  *      Architecture:
  *      - This contract holds all state (via PrivacyPoolStorage)
  *      - Modules contain logic and are called via delegatecall
- *      - CCTP messages are received and routed to appropriate modules
  *
  *      Modules:
- *      - ShieldModule: Local shields and incoming cross-chain shields
- *      - TransactModule: Private transfers and unshields (local + cross-chain)
+ *      - ShieldModule: Shields
+ *      - TransactModule: Private transfers and unshields
  *      - MerkleModule: Merkle tree operations
  *      - VerifierModule: SNARK proof verification
  */
@@ -71,10 +67,7 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
      * @param _transactModule Address of TransactModule implementation
      * @param _merkleModule Address of MerkleModule implementation
      * @param _verifierModule Address of VerifierModule implementation
-     * @param _tokenMessenger CCTP TokenMessenger address
-     * @param _messageTransmitter CCTP MessageTransmitter address
      * @param _usdc USDC token address
-     * @param _localDomain This chain's CCTP domain ID
      * @param _owner Contract owner
      * @param _treasury Address to receive protocol fees (immutable after init)
      */
@@ -83,10 +76,7 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
         address _transactModule,
         address _merkleModule,
         address _verifierModule,
-        address _tokenMessenger,
-        address _messageTransmitter,
         address _usdc,
-        uint32 _localDomain,
         address _owner,
         address payable _treasury
     ) external override {
@@ -96,8 +86,6 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
         require(_transactModule != address(0), "PrivacyPool: zero transactModule");
         require(_merkleModule != address(0), "PrivacyPool: zero merkleModule");
         require(_verifierModule != address(0), "PrivacyPool: zero verifierModule");
-        require(_tokenMessenger != address(0), "PrivacyPool: zero tokenMessenger");
-        require(_messageTransmitter != address(0), "PrivacyPool: zero messageTransmitter");
         require(_usdc != address(0), "PrivacyPool: zero usdc");
         require(_owner != address(0), "PrivacyPool: zero owner");
         require(_treasury != address(0), "PrivacyPool: zero treasury");
@@ -108,11 +96,8 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
         merkleModule = _merkleModule;
         verifierModule = _verifierModule;
 
-        // Set CCTP configuration
-        tokenMessenger = _tokenMessenger;
-        messageTransmitter = _messageTransmitter;
+        // Set the pool's core asset
         usdc = _usdc;
-        localDomain = _localDomain;
 
         // Set owner
         owner = _owner;
@@ -131,7 +116,7 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
     // ══════════════════════════════════════════════════════════════════════════
 
     /**
-     * @notice Shield tokens into the privacy pool (local, same chain)
+     * @notice Shield tokens into the privacy pool
      * @param _shieldRequests Array of shield requests
      * @param integrator Integrator address for fee split (address(0) for no integrator)
      */
@@ -145,150 +130,6 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
      */
     function transact(Transaction[] calldata _transactions) external override nonReentrant {
         _delegatecall(transactModule, abi.encodeCall(ITransactModule.transact, (_transactions)));
-    }
-
-    /**
-     * @notice Atomic cross-chain unshield to a client chain
-     * @param _transaction Transaction with unshield proof
-     * @param destinationDomain Target client chain's CCTP domain
-     * @param finalRecipient Address to receive USDC on client chain
-     * @param maxFee Maximum CCTP relayer fee in USDC raw units (deducted from burn amount at protocol level, 0 = no fee)
-     * @param uniqueNonce Opaque per-tx marker echoed into the CCTP hookData for off-chain delivery
-     *        matching (issue #287). Not fund-relevant.
-     * @return nonce CCTP message nonce
-     * @dev The CCTP destinationCaller is pinned at the contract level to remoteHookRouters[destinationDomain]
-     *      (see setRemoteHookRouter) — it is not caller-supplied, so a burn can only be delivered through
-     *      the destination chain's CCTPHookRouter.
-     */
-    function atomicCrossChainUnshield(
-        Transaction calldata _transaction,
-        uint32 destinationDomain,
-        address finalRecipient,
-        uint256 maxFee,
-        bytes32 uniqueNonce
-    ) external override nonReentrant returns (uint64) {
-        bytes memory result = _delegatecall(
-            transactModule,
-            abi.encodeCall(
-                ITransactModule.atomicCrossChainUnshield,
-                (_transaction, destinationDomain, finalRecipient, maxFee, uniqueNonce)
-            )
-        );
-        return abi.decode(result, (uint64));
-    }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // CCTP V2 MESSAGE HANDLER
-    // ══════════════════════════════════════════════════════════════════════════
-
-    /**
-     * @notice Handle finalized CCTP message (cross-chain shields from Clients)
-     * @dev Called by CCTPHookRouter (or TokenMessenger in mock mode) after CCTP message
-     *      is received and tokens minted. USDC has already been minted to this contract.
-     *
-     *      Message format: BurnMessageV2 (see ICCTPV2.sol for byte layout)
-     *      - amount: Gross amount before fee deduction
-     *      - feeExecuted: Fee deducted (actualMint = amount - feeExecuted)
-     *      - hookData: Our CCTPPayload with shield data
-     *
-     * @param sender Sender address on source chain (as bytes32, typically remote TokenMessenger)
-     * @param finalityThresholdExecuted The finality threshold that was met (>=2000 for finalized)
-     * @param messageBody BurnMessageV2 encoded message containing hookData
-     * @return success Always returns true on success (reverts on failure)
-     */
-    function handleReceiveFinalizedMessage(
-        uint32 sourceDomain,
-        bytes32 sender,
-        uint32 finalityThresholdExecuted,
-        bytes calldata messageBody
-    ) external override returns (bool) {
-        require(msg.sender == hookRouter || msg.sender == tokenMessenger, "PrivacyPool: Unauthorized caller");
-        require(finalityThresholdExecuted >= CCTPFinality.STANDARD, "PrivacyPool: Insufficient finality");
-        // Envelope sender is the source TokenMessenger: CCTPHookRouter only dispatches messages addressed
-        // to the local TokenMessenger, which authenticates it and mints before the hook runs. The source
-        // pool is authenticated in _handleCCTPMessage.
-        (sender);
-
-        return _handleCCTPMessage(sourceDomain, messageBody);
-    }
-
-    /**
-     * @notice Handle unfinalized CCTP message (fast finality / "confirmed" level)
-     * @dev Called by CCTPHookRouter when finalityThresholdExecuted < STANDARD (2000).
-     *      Circle bears the reorg risk for fast transfers via off-chain insurance.
-     *      Always accepted — users choose fast vs standard finality per-transaction.
-     *
-     * @param sender Sender address on source chain (as bytes32)
-     * @param finalityThresholdExecuted The finality threshold that was met (e.g. 1000 for FAST)
-     * @param messageBody BurnMessageV2 encoded message containing hookData
-     * @return success Always returns true on success (reverts on failure)
-     */
-    function handleReceiveUnfinalizedMessage(
-        uint32 sourceDomain,
-        bytes32 sender,
-        uint32 finalityThresholdExecuted,
-        bytes calldata messageBody
-    ) external override returns (bool) {
-        require(msg.sender == hookRouter || msg.sender == tokenMessenger, "PrivacyPool: Unauthorized caller");
-        require(finalityThresholdExecuted >= CCTPFinality.FAST, "PrivacyPool: Finality below minimum");
-        // Envelope sender is the source TokenMessenger: CCTPHookRouter only dispatches messages addressed
-        // to the local TokenMessenger, which authenticates it and mints before the hook runs. The source
-        // pool is authenticated in _handleCCTPMessage.
-        (sender);
-
-        return _handleCCTPMessage(sourceDomain, messageBody);
-    }
-
-    /**
-     * @notice Shared CCTP message processing logic for both finalized and unfinalized paths
-     * @param sourceDomain CCTP domain the message originated from (from the MessageV2 envelope)
-     * @param messageBody BurnMessageV2 encoded message containing hookData
-     * @return success Always returns true on success (reverts on failure)
-     */
-    function _handleCCTPMessage(uint32 sourceDomain, bytes calldata messageBody) internal returns (bool) {
-        // Decode the BurnMessageV2 to get amount, feeExecuted, and hookData
-        (
-            uint256 grossAmount,
-            uint256 feeExecuted,
-            bytes memory hookData
-        ) = BurnMessageV2.decodeForHook(messageBody);
-
-        // Calculate actual amount received (gross - fee)
-        // In local mock, feeExecuted may equal maxFee. On real CCTP, fee is set by attestation service.
-        uint256 actualAmount = grossAmount - feeExecuted;
-
-        // Decode our CCTP payload
-        CCTPPayload memory payload = CCTPPayloadLib.decode(hookData);
-
-        // Route based on message type
-        if (payload.messageType == MessageType.SHIELD) {
-            // Authenticate the source pool: the burn message's messageSender is the address that
-            // called depositForBurn on the source chain (i.e. the remote PrivacyPoolClient), which
-            // must match the configured remote pool for this domain. The handler's envelope `sender`
-            // is the source TokenMessenger, not the pool, so it cannot be used here. This is a
-            // defense-in-depth backstop on top of CCTP's attestation and rejects shields from
-            // unconfigured domains or arbitrary source contracts.
-            bytes32 sourcePool = remotePools[sourceDomain];
-            require(sourcePool != bytes32(0), "PrivacyPool: unconfigured source domain");
-            require(
-                BurnMessageV2.getMessageSender(messageBody) == sourcePool,
-                "PrivacyPool: untrusted source pool"
-            );
-
-            // Cross-chain shield from Client. The payload carries one or more notes: index 0 is the
-            // recipient note; any further notes (e.g. a relayer fee note) are minted at full value.
-            ShieldData[] memory shieldNotes = CCTPPayloadLib.decodeShieldData(payload.data);
-
-            _delegatecall(
-                shieldModule,
-                abi.encodeCall(IShieldModule.processIncomingShield, (actualAmount, shieldNotes))
-            );
-        } else {
-            // Hub should not receive UNSHIELD messages (only Clients receive those)
-            revert("PrivacyPool: Invalid message type");
-        }
-
-        return true;
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -319,35 +160,11 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
     }
 
     /**
-     * @notice Set the address of a remote PrivacyPool/Client
-     * @param domain CCTP domain ID of the remote chain
-     * @param poolAddress Address of the remote contract (as bytes32)
-     */
-    function setRemotePool(uint32 domain, bytes32 poolAddress) external override {
-        require(msg.sender == owner, "PrivacyPool: Only owner");
-        remotePools[domain] = poolAddress;
-        emit RemotePoolSet(domain, poolAddress);
-    }
-
-    /**
-     * @notice Set the CCTP hook router on a remote (destination) domain
-     * @dev Pinned as the CCTP destinationCaller for outbound unshield burns to that domain, so the
-     *      message can only be delivered through that chain's CCTPHookRouter (which fires the mint hook).
-     * @param domain CCTP domain ID of the remote chain
-     * @param routerAddress Address of the remote CCTPHookRouter (as bytes32)
-     */
-    function setRemoteHookRouter(uint32 domain, bytes32 routerAddress) external override {
-        require(msg.sender == owner, "PrivacyPool: Only owner");
-        remoteHookRouters[domain] = routerAddress;
-        emit RemoteHookRouterSet(domain, routerAddress);
-    }
-
-    /**
      * @notice Add tokens to the shield blocklist (governance kill-switch for a compromised/incompatible token).
      * @dev Blocked tokens cannot be SHIELDED, but existing notes
      *      remain transferable and UNSHIELDABLE so holders can always exit. Non-exhaustive by nature. Idempotent.
-     *      USDC (the pool's core asset) can never be blocked — doing so would make in-flight cross-chain shields
-     *      undeliverable (burned on the client, unmintable on the hub) and strand funds. (#369)
+     *      USDC (the pool's core asset) can never be blocked, which bounds this owner power: it can never stop
+     *      USDC deposits. (#369)
      * @param _tokens Token addresses to block
      */
     function addToBlocklist(address[] calldata _tokens) external override {
@@ -427,41 +244,6 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
     }
 
     /**
-     * @notice Set the CCTP Hook Router address
-     * @dev The hook router is authorized to call handleReceiveFinalizedMessage
-     *      after atomically calling receiveMessage on the MessageTransmitter
-     *      Set-once (issue #641): callable only while unset and only with a non-zero address. The
-     *      CCTP handlers credit shield notes for whatever the hook router delivers without checking
-     *      that USDC arrived, so a re-pointable router would let the owner key mint unbacked notes.
-     *      After the one-time wiring at link time, replacing the router means deploying a new pool.
-     * @param _hookRouter Address of the CCTPHookRouter contract
-     */
-    function setHookRouter(address _hookRouter) external override {
-        require(msg.sender == owner, "PrivacyPool: Only owner");
-        require(hookRouter == address(0), "PrivacyPool: hook router already set");
-        require(_hookRouter != address(0), "PrivacyPool: zero hook router");
-        hookRouter = _hookRouter;
-        emit HookRouterSet(_hookRouter);
-    }
-
-    /**
-     * @notice Set the default finality threshold for outbound CCTP burns
-     * @dev Controls whether cross-chain unshields request fast or standard finality.
-     *      STANDARD (2000) = wait for hard finality (~15-19 min), no fee.
-     *      FAST (1000) = soft finality (~8-20 sec), 1-1.3 bps fee.
-     * @param _threshold Finality threshold (must be FAST or STANDARD)
-     */
-    function setDefaultFinalityThreshold(uint32 _threshold) external override {
-        require(msg.sender == owner, "PrivacyPool: Only owner");
-        require(
-            _threshold == CCTPFinality.FAST || _threshold == CCTPFinality.STANDARD,
-            "PrivacyPool: Invalid threshold"
-        );
-        defaultFinalityThreshold = _threshold;
-        emit DefaultFinalityThresholdSet(_threshold);
-    }
-
-    /**
      * @notice Set the shield pause controller contract
      * @param _shieldPauseContract Address of the ShieldPauseController
      */
@@ -485,7 +267,7 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
     // VIEW FUNCTIONS (from IPrivacyPool)
     // ══════════════════════════════════════════════════════════════════════════
 
-    // Note: merkleRoot, treeNumber, nullifiers, rootHistory, remotePools
+    // Note: merkleRoot, treeNumber, nullifiers, rootHistory
     // are already public in PrivacyPoolStorage and generate automatic getters
 
     /**

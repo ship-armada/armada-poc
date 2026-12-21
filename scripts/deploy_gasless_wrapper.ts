@@ -1,36 +1,30 @@
-// ABOUTME: Deploys GaslessShieldWrapper (hub) or GaslessShieldWrapperClient (client) and
-// ABOUTME: appends its address to the matching privacy-pool deployment manifest.
+// ABOUTME: Deploys GaslessShieldWrapper on the hub and appends its address to the hub
+// ABOUTME: privacy-pool deployment manifest.
 
 /**
  * Deploy Gasless Shield Wrapper
  *
- * Phase C of the relayer-mediation plan: deploys the permissionless permit-based gasless wrappers
- * that back `shield` (hub) and `shield-xchain` (client) for users who hold only USDC.
+ * Phase C of the relayer-mediation plan: deploys the permissionless permit-based gasless wrapper
+ * that backs `shield` for users who hold only USDC.
  *
- *   Hub:    GaslessShieldWrapper       → calls PrivacyPool.shield(...)
- *   Client: GaslessShieldWrapperClient → calls PrivacyPoolClient.crossChainShieldWithFee(...)
+ *   GaslessShieldWrapper → calls PrivacyPool.shield(...)
  *
- * The wrappers are permissionless: submission is open to any relayer and the fee is paid as a
+ * The wrapper is permissionless: submission is open to any relayer and the fee is paid as a
  * shielded note bound in the user's EIP-712 intent, so there is no stored `relayer` address and no
  * `setRelayer` rotation step — the constructor takes only (usdc, pool).
  *
  * Prerequisites:
- *   - privacy-pool deployment manifest for the target chain (deploy_privacy_pool.ts ran first)
+ *   - hub privacy-pool deployment manifest (deploy_privacy_pool.ts ran first)
  *
  * Usage (local):
  *   npx hardhat run scripts/deploy_gasless_wrapper.ts --network hub
- *   npx hardhat run scripts/deploy_gasless_wrapper.ts --network client
- *   npx hardhat run scripts/deploy_gasless_wrapper.ts --network clientB
  *
  * Usage (sepolia):
  *   npx hardhat run scripts/deploy_gasless_wrapper.ts --network sepoliaHub
- *   npx hardhat run scripts/deploy_gasless_wrapper.ts --network sepoliaClientA
- *   npx hardhat run scripts/deploy_gasless_wrapper.ts --network sepoliaClientB
  *
  * Idempotency:
  *   By default the script SKIPS deployment when the manifest already records a wrapper address
- *   that is alive on-chain (`getCode != "0x"`). Re-running after a partial multi-chain failure
- *   only touches chains that need it. The skip is silent-success at exit code 0 so
+ *   that is alive on-chain (`getCode != "0x"`), so re-running after a partial setup failure is safe. The skip is silent-success at exit code 0 so
  *   `npm run setup` orchestration doesn't abort.
  *
  *   Pass `FORCE_REDEPLOY=1` (env var) to override and deploy a fresh wrapper unconditionally —
@@ -44,19 +38,17 @@ import {
   getChainRole,
   getAllChains,
   getPrivacyPoolDeploymentFile,
-  type ChainRole,
 } from "../config/networks";
 import { createNonceManager, loadDeployment, saveDeployment } from "./deploy-utils";
 
-async function deployForRole(role: ChainRole): Promise<void> {
+async function deployHubWrapper(): Promise<void> {
   const [deployer] = await ethers.getSigners();
   const network = await ethers.provider.getNetwork();
   const chainId = Number(network.chainId);
   const config = getNetworkConfig();
   const nm = await createNonceManager(deployer);
-  const isHub = role === "hub";
 
-  const ppFilename = getPrivacyPoolDeploymentFile(role);
+  const ppFilename = getPrivacyPoolDeploymentFile("hub");
   const ppDeployment = loadDeployment(ppFilename);
   if (!ppDeployment) {
     throw new Error(
@@ -71,16 +63,15 @@ async function deployForRole(role: ChainRole): Promise<void> {
     );
   }
 
-  const poolKey = isHub ? "privacyPool" : "privacyPoolClient";
-  const poolAddress = ppDeployment.contracts?.[poolKey];
+  const poolAddress = ppDeployment.contracts?.privacyPool;
   if (!poolAddress) {
     throw new Error(
-      `Privacy pool manifest at ${ppFilename} is missing contracts.${poolKey}.`,
+      `Privacy pool manifest at ${ppFilename} is missing contracts.privacyPool.`,
     );
   }
 
-  const contractName = isHub ? "GaslessShieldWrapper" : "GaslessShieldWrapperClient";
-  const manifestKey = isHub ? "gaslessShieldWrapper" : "gaslessShieldWrapperClient";
+  const contractName = "GaslessShieldWrapper";
+  const manifestKey = "gaslessShieldWrapper";
 
   console.log(`=== Deploying ${contractName} ===`);
   console.log(`Deployer: ${deployer.address}`);
@@ -125,9 +116,8 @@ async function deployForRole(role: ChainRole): Promise<void> {
   const wrapperAddress = await wrapper.getAddress();
   console.log(`${contractName}: ${wrapperAddress}`);
 
-  // Append to the privacy-pool manifest. Wrappers logically belong with the pool they wrap —
-  // co-locating means the frontend reads one file per chain to discover all permit-gasless
-  // infrastructure for that chain.
+  // Append to the privacy-pool manifest. The wrapper logically belongs with the pool it wraps —
+  // co-locating means the frontend reads one file to discover the permit-gasless infrastructure.
   ppDeployment.contracts = {
     ...ppDeployment.contracts,
     [manifestKey]: wrapperAddress,
@@ -143,7 +133,6 @@ async function deployForRole(role: ChainRole): Promise<void> {
 async function main() {
   const network = await ethers.provider.getNetwork();
   const chainId = Number(network.chainId);
-  const config = getNetworkConfig();
 
   const role = getChainRole(chainId);
   if (!role) {
@@ -154,7 +143,11 @@ async function main() {
     process.exit(1);
   }
 
-  await deployForRole(role);
+  if (role !== "hub") {
+    console.error(`The gasless shield wrapper deploys to the hub only (chain ${chainId} is ${role})`);
+    process.exit(1);
+  }
+  await deployHubWrapper();
 }
 
 main()

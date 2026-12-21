@@ -19,7 +19,7 @@
     {
       "from": "DEPLOYER",
       "to": "MOCK_ADAPTER_REGISTRY",
-      "toAddress": "0x5081a39b8A5f0E35a8D959395a630b68B74Dd30f",
+      "toAddress": "0xcbEAF3BDe82155F56486Fb5a1072cb8baAf547cc",
       "calldata": "0x711bf9b200000000000000000000000090f79bf6eb2c4f870365e785982e1f101e93b9060000000000000000000000000000000000000000000000000000000000000001",
       "description": "authorize CAROL in the mock registry"
     }
@@ -28,13 +28,13 @@
     "from": "DEPLOYER",
     "fromAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
     "to": "POOL",
-    "toAddress": "0xE6E340D132b5f46d1e472DebcD681B2aBc16e57E",
-    "calldata": "0x5b34b8230000000000000000000000005081a39b8a5f0e35a8d959395a630b68b74dd30f",
+    "toAddress": "0x7a2088a1bFc9d81c55368AE168C2C02570cB814F",
+    "calldata": "0x5b34b823000000000000000000000000cbeaf3bde82155f56486fb5a1072cb8baaf547cc",
     "value": "0x0",
     "decodedCall": {
       "function": "setAdapterRegistry",
       "args": {
-        "registry": "0x5081a39b8A5f0E35a8D959395a630b68B74Dd30f"
+        "registry": "0xcbEAF3BDe82155F56486Fb5a1072cb8baAf547cc"
       }
     }
   },
@@ -48,29 +48,28 @@
     "usdc.balanceOf[BOB]": "0x3b9aca00",
     "usdc.balanceOf[CAROL]": "0x3b9aca00",
     "usdc.balanceOf[TREASURY]": "0x0",
-    "usdc.balanceOf[DEPLOYER]": "0x0",
-    "usdc.balanceOf[HOOK_ROUTER]": "0x0"
+    "usdc.balanceOf[DEPLOYER]": "0x0"
   },
   "result": {
     "status": 1,
-    "txHash": "0xcb8c186fa58b9d36340c1cd55b0a76a48c433d00b6fcaa51509d4fd945ee10ae",
-    "blockNumber": 101,
-    "gasUsed": "0xb94c",
+    "txHash": "0x43d74eddca038f3f96e416f5c61659f3bb629d9613c2e5689d91d67619556bba",
+    "blockNumber": 108,
+    "gasUsed": "0xb91f",
     "returnData": null,
     "revert": null,
     "events": [
       {
         "logIndex": 0,
-        "address": "0xE6E340D132b5f46d1e472DebcD681B2aBc16e57E",
+        "address": "0x7a2088a1bFc9d81c55368AE168C2C02570cB814F",
         "topics": [
           "0xa171d8fb18a12bf1de13705d955959f7d7581ae025e856e8bfa2c80febbdca32",
-          "0x0000000000000000000000005081a39b8a5f0e35a8d959395a630b68b74dd30f"
+          "0x000000000000000000000000cbeaf3bde82155f56486fb5a1072cb8baaf547cc"
         ],
         "data": "0x",
         "decoded": {
           "name": "AdapterRegistrySet",
           "args": {
-            "adapterRegistry": "0x5081a39b8A5f0E35a8D959395a630b68B74Dd30f"
+            "adapterRegistry": "0xcbEAF3BDe82155F56486Fb5a1072cb8baAf547cc"
           }
         }
       }
@@ -87,8 +86,7 @@
     "usdc.balanceOf[CAROL]": "0x3b9aca00",
     "usdc.balanceOf[TREASURY]": "0x0",
     "usdc.balanceOf[DEPLOYER]": "0x0",
-    "usdc.balanceOf[HOOK_ROUTER]": "0x0",
-    "pool.adapterRegistry": "0x5081a39b8A5f0E35a8D959395a630b68B74Dd30f"
+    "pool.adapterRegistry": "0xcbEAF3BDe82155F56486Fb5a1072cb8baAf547cc"
   },
   "context": {
     "chainId": 31337,
@@ -104,20 +102,16 @@
       "ALICE": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
       "BOB": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       "CAROL": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
-      "TREASURY": "0x610178dA211FEF7D417bC0e6FeD39F05609AD788",
-      "POOL": "0xE6E340D132b5f46d1e472DebcD681B2aBc16e57E",
-      "VERIFIER_MODULE": "0x09635F643e140090A9A8Dcd712eD6285858ceBef",
-      "HOOK_ROUTER": "0x84eA74d481Ee0A5332c457a4d796187F6Ba67fEB",
-      "TOKEN_MESSENGER": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
-      "MESSAGE_TRANSMITTER": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+      "TREASURY": "0x0165878A594ca255338adfa4d48449f69242Eb8F",
+      "POOL": "0x7a2088a1bFc9d81c55368AE168C2C02570cB814F",
+      "VERIFIER_MODULE": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
       "USDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-      "FEE_MODULE": "0x7bc06c482DEAd17c0e297aFbC32f6e63d3846650",
-      "CLIENT_POOL": "0x0000000000000000000000000000000000C11EA7",
-      "MOCK_PAUSE": "0x162A433068F51e18b7d13932F27e66a3f99E6890",
-      "MOCK_FEE_MODULE": "0x922D6956C99E12DFeB3224DEA977D0939758A1Fe",
-      "MOCK_ADAPTER_REGISTRY": "0x5081a39b8A5f0E35a8D959395a630b68B74Dd30f",
-      "MALICIOUS_TOKEN": "0x1fA02b2d6A771842690194Cf62D91bdd92BfE28d"
+      "FEE_MODULE": "0xb7278A61aa25c888815aFC32Ad3cC52fF24fE575",
+      "MOCK_PAUSE": "0xc351628EB244ec633d5f21fBD6621e1a683B1181",
+      "MOCK_FEE_MODULE": "0xFD471836031dc5108809D173A067e8486B9047A3",
+      "MOCK_ADAPTER_REGISTRY": "0xcbEAF3BDe82155F56486Fb5a1072cb8baAf547cc",
+      "MALICIOUS_TOKEN": "0x1429859428C0aBc9C2C47C8Ee9FBaf82cFA0F20f"
     }
   },
-  "capturedAt": "2026-10-29T01:19:58.130Z"
+  "capturedAt": "2026-12-21T17:59:42.501Z"
 }

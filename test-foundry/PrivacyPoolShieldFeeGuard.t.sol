@@ -32,10 +32,7 @@ contract PrivacyPoolShieldFeeGuardTest is Test, PoseidonLinker {
             address(new TransactModule()),
             address(new MerkleModule()),
             address(new VerifierModule()),
-            address(0x7E55), // tokenMessenger (unused here)
-            address(0x7A45), // messageTransmitter (unused here)
             address(usdc),
-            0,               // localDomain
             address(this),   // owner
             payable(TREASURY)
         );

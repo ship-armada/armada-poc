@@ -7,7 +7,7 @@ crowdfund launch (including the two for the required revenue reserve), needs an 
 signing.
 
 Only the Launch 1 orchestrator path (CCTP-record, governance, crowdfund, verify) supports a
-Ledger. Other scripts that build a wallet from `DEPLOYER_PRIVATE_KEY` (e.g. `link-client.ts`,
+Ledger. Other scripts that build a wallet from `DEPLOYER_PRIVATE_KEY` (e.g. `deploy_sepolia.ts`,
 `test_sepolia.ts`) still need a key.
 
 ## Setup

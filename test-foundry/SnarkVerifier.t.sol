@@ -11,7 +11,6 @@ import "../contracts/privacy-pool/modules/TransactModule.sol";
 import "../contracts/privacy-pool/modules/MerkleModule.sol";
 import "../contracts/privacy-pool/modules/VerifierModule.sol";
 import "../contracts/cctp/MockUSDCV2.sol";
-import "../contracts/cctp/MockCCTPV2.sol";
 import "./helpers/PoseidonLinker.sol";
 
 /// @dev Exposes the library's internal functions so reverts surface to vm.expectRevert.
@@ -204,18 +203,13 @@ contract PrivacyPoolVerifyRealProofTest is Test, PoseidonLinker {
         encodedTransaction = vm.parseJsonBytes(json, ".encodedTransaction");
 
         MockUSDCV2 usdc = new MockUSDCV2("Mock USDC", "USDC");
-        MockMessageTransmitterV2 transmitter = new MockMessageTransmitterV2(0, address(this));
-        MockTokenMessengerV2 messenger = new MockTokenMessengerV2(address(transmitter), address(usdc), 0);
         pool = new PrivacyPool();
         pool.initialize(
             address(new ShieldModule()),
             address(new TransactModule()),
             address(new MerkleModule()),
             address(new VerifierModule()),
-            address(messenger),
-            address(transmitter),
             address(usdc),
-            0,
             address(this),
             payable(address(0xFEE))
         );

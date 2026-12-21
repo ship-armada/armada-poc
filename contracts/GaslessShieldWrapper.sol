@@ -20,8 +20,6 @@ import {ShieldRequest, CommitmentPreimage, TokenType} from "./privacy-pool/types
  *         user's own note and a fee note addressed to the relayer's shielded (`0zk`) address, so the
  *         relayer is paid an in-pool shielded UTXO rather than public USDC.
  *
- * Companion: `GaslessShieldWrapperClient.sol` for the cross-chain shield path.
- *
  * Trust model (permissionless):
  *   - The user signs an EIP-712 `ShieldIntent` binding `keccak256(abi.encode(shieldRequests))` (the
  *     full note array — user note AND relayer fee note), the `integrator`, the `deadline`, and a

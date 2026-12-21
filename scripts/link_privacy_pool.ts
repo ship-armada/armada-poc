@@ -1,43 +1,33 @@
+// ABOUTME: Hub-wide post-deploy wiring for the PrivacyPool: yield adapter, adapter registry, and
+// ABOUTME: shield-pause controller. Run on the hub after the pool, governance, and yield deploys.
 /**
  * Link Privacy Pool Deployments
  *
- * Links the Hub PrivacyPool with Client PrivacyPoolClients:
- *   - Sets remote pool + remote hook router addresses on Hub for each client domain
- *   - Wires each client's hook-router pointers back to the Hub
- *   - Configures CCTP TokenMessenger remote addresses (mock mode only)
- *   - Configures ArmadaYieldAdapter if deployed
+ * Wires the Hub PrivacyPool to the other hub contracts:
+ *   - Configures ArmadaYieldAdapter if deployed (and points the pool at the adapter registry)
+ *   - Wires the ShieldPauseController if governance is deployed
  *
- * The per-client wiring is factored into linkClient() so it can be reused both by this
- * bulk link (all clients) and by scripts/add_client.ts (a single new client added to an
- * already-live hub). Hub-wide, once-only steps live in main() and must NOT be re-run when
- * adding a client — notably the yield-adapter authorizeAdapter step, which requires timelock
- * roles the deployer renounces after hardening.
+ * These steps are once-only; the adapter-registry pointer is set-once on the pool.
  *
  * Prerequisites:
- *   - CCTP V2 contracts deployed/configured on all chains
- *   - Privacy Pool contracts deployed on all chains
+ *   - Privacy Pool contracts deployed on the hub
  *
  * Usage (local):
  *   npx hardhat run scripts/link_privacy_pool.ts --network hub
  *
  * Usage (sepolia):
  *   npx hardhat run scripts/link_privacy_pool.ts --network sepoliaHub
- *
- * Note: Run this on the Hub chain after all deployments are complete.
  */
 
 import "dotenv/config";
 import { ethers } from "hardhat";
 import {
   getNetworkConfig,
-  getCCTPDeploymentFile,
   getGovernanceDeploymentFile,
   getPrivacyPoolDeploymentFile,
   getYieldDeploymentFile,
-  isCCTPReal,
 } from "../config/networks";
 import { createNonceManager, loadDeployment, timelockCall } from "./deploy-utils";
-import { linkClient } from "./link-client";
 
 async function main() {
   const [signer] = await ethers.getSigners();
@@ -47,7 +37,6 @@ async function main() {
   console.log("=== Linking Privacy Pool Deployments ===");
   console.log(`Signer: ${signer.address}`);
   console.log(`Environment: ${config.env}`);
-  console.log(`CCTP Mode: ${config.cctpMode}`);
   console.log("");
 
   // Load Hub deployment
@@ -62,79 +51,6 @@ async function main() {
 
   // Get PrivacyPool contract instance
   const privacyPool = await ethers.getContractAt("PrivacyPool", hubPoolAddress);
-
-  // Load Hub CCTP deployment
-  const hubCctpFilename = getCCTPDeploymentFile("hub");
-  const hubCctp = loadDeployment(hubCctpFilename);
-  if (!hubCctp) {
-    throw new Error(`Hub CCTP deployment not found (${hubCctpFilename}).`);
-  }
-
-  const hubHookRouterAddress = hubDeployment.contracts.hookRouter;
-
-  console.log("");
-  console.log("Linking clients to Hub...");
-  console.log("");
-
-  // Per-client wiring (safe to add clients incrementally — see add_client.ts).
-  for (const client of config.clients) {
-    await linkClient(privacyPool, hubHookRouterAddress, hubCctp, client, nm);
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // Hub-wide, once-only setup. These configure the Hub pool itself (not any
-  // single client) and must NOT be re-run when adding a client later.
-  // ══════════════════════════════════════════════════════════════════════════
-
-  // Set hookRouter on Hub PrivacyPool
-  if (hubHookRouterAddress) {
-    console.log("Setting hookRouter on Hub PrivacyPool...");
-    await (await privacyPool.setHookRouter(hubHookRouterAddress, nm.override())).wait();
-    console.log(`  hookRouter set to: ${hubHookRouterAddress}`);
-    console.log("");
-  }
-
-  // In mock mode, set the Hub MessageTransmitter relayer to the hookRouter and give the Hub
-  // TokenMessenger a self-reference (for local operations).
-  if (!isCCTPReal()) {
-    console.log("Configuring Hub mock CCTP...");
-    if (hubHookRouterAddress) {
-      const hubMessageTransmitter = await ethers.getContractAt(
-        "MockMessageTransmitterV2",
-        hubCctp.contracts.messageTransmitter,
-      );
-      await (await hubMessageTransmitter.setRelayer(hubHookRouterAddress, nm.override())).wait();
-      console.log(`  Hub MessageTransmitter relayer set to hookRouter`);
-    }
-
-    const hubTokenMessengerBytes32 = ethers.zeroPadValue(hubCctp.contracts.tokenMessenger, 32);
-    const hubTokenMessenger = await ethers.getContractAt(
-      "MockTokenMessengerV2",
-      hubCctp.contracts.tokenMessenger,
-    );
-    await (await hubTokenMessenger.setRemoteTokenMessenger(config.hub.cctpDomain, hubTokenMessengerBytes32, nm.override())).wait();
-    console.log(`  Hub TokenMessenger self-reference set`);
-    console.log("");
-  } else {
-    console.log("CCTP Mode: real — skipping TokenMessenger configuration (managed by Circle)");
-  }
-
-  // Configure default finality threshold for outbound unshields
-  // (Shields use per-transaction user choice; this only affects unshields via TransactModule)
-  const useFastFinality = config.cctpFinalityMode === "fast";
-
-  if (useFastFinality) {
-    console.log("Configuring CCTP fast finality defaults for outbound unshields...");
-
-    // Set default finality threshold to FAST (1000) on Hub (for outbound unshields)
-    await (await privacyPool.setDefaultFinalityThreshold(1000, nm.override())).wait();
-    console.log("  Hub PrivacyPool: defaultFinalityThreshold = FAST (1000)");
-
-    console.log("");
-  } else {
-    console.log("CCTP Finality Mode: standard (unshields use finalized finality)");
-    console.log("");
-  }
 
   // Configure ArmadaYieldAdapter if yield is deployed
   const yieldFilename = getYieldDeploymentFile();
@@ -206,12 +122,6 @@ async function main() {
   console.log("");
   console.log("Summary:");
   console.log(`  Hub PrivacyPool: ${hubPoolAddress}`);
-
-  // Verify remote pools
-  for (const client of config.clients) {
-    const remotePool = await privacyPool.remotePools(client.cctpDomain);
-    console.log(`  ${client.name} (Domain ${client.cctpDomain}): ${remotePool}`);
-  }
 }
 
 main()

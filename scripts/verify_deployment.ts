@@ -25,6 +25,7 @@ import { timelockBootstrapChecks, timelockUnexpectedRoleHolders } from "./verify
 import { governorBootstrapChecks } from "./verify-governor";
 import { initialStewardChecks } from "./initial-steward";
 import { proofEnforcementCheck } from "./verify-proof-check";
+import { TESTING_ARTIFACT_CONFIGS } from "../lib/artifacts";
 import { LAUNCH2_GROUPS, resolveVerifyScope, verificationVerdict } from "./verify-scope";
 import {
   assertReservePostFunding, assertCreationProvenance, reserveConfigMismatch,
@@ -105,14 +106,12 @@ async function checkSnarkVerification(poolManifest: any) {
   const poolAddr = poolManifest.contracts.privacyPool;
   const pool = await ethers.getContractAt("PrivacyPool", poolAddr);
 
-  // Verification keys loaded (must match TESTING_ARTIFACT_CONFIGS in lib/artifacts.ts)
-  const configs = [[1,1], [1,2], [2,2], [2,3], [8,4]];
-  const loadedShapes: number[][] = [];
-  for (const [n, c] of configs) {
+  // Verification keys loaded: every shape the deploy registers (TESTING_ARTIFACT_CONFIGS is the
+  // list loadVerificationKeys iterates at deploy time).
+  for (const { nullifiers: n, commitments: c } of TESTING_ARTIFACT_CONFIGS) {
     try {
       const vk = await pool.getVerificationKey(n, c);
       if (vk.alpha1.x !== 0n) {
-        loadedShapes.push([n, c]);
         pass(GROUP, `VK[${n}x${c}] loaded`);
       } else {
         fail(GROUP, `VK[${n}x${c}] loaded`, "Verification key not set (alpha1.x == 0)");
@@ -122,15 +121,9 @@ async function checkSnarkVerification(poolManifest: any) {
     }
   }
 
-  // Proofs are actually verified: an all-zero proof must be rejected. Probed against a shape
-  // whose key is loaded, since verify() reverts for a shape without one.
-  if (loadedShapes.length > 0) {
-    const [n, c] = loadedShapes[0];
-    const row = await proofEnforcementCheck(poolAddr, n, c);
-    results.push({ group: GROUP, ...row });
-  } else {
-    fail(GROUP, "Proof verification enforced", "No verification key loaded to probe verify() with");
-  }
+  // Proofs are actually verified: the pool is not the test-only bypass and rejects an all-zero proof.
+  const row = await proofEnforcementCheck(poolAddr);
+  results.push({ group: GROUP, ...row });
 
   // Shield fee
   try {

@@ -52,14 +52,12 @@ async function main() {
   // how many vkeys are actually on-chain — not a hand-picked sample.
   let loaded = 0;
   const missing: string[] = [];
-  const loadedShapes: { nullifiers: number; commitments: number }[] = [];
   for (const { nullifiers, commitments } of TESTING_ARTIFACT_CONFIGS) {
     const shape = `${nullifiers}x${commitments}`;
     try {
       const vk = await privacyPool.getVerificationKey(nullifiers, commitments);
       if (vk.alpha1.x !== 0n) {
         loaded++;
-        loadedShapes.push({ nullifiers, commitments });
         console.log(`  VK[${shape}]: ✓ Loaded`);
       } else {
         missing.push(shape);
@@ -80,21 +78,15 @@ async function main() {
     console.log("  ✓ All expected shapes registered");
   }
 
-  // Check that proofs are actually verified, probing a shape whose key is loaded (verify()
-  // reverts for a shape without one).
+  // Check that proofs are actually verified: the pool is not the test-only bypass and rejects an
+  // all-zero proof for a shape whose key is loaded.
   console.log("\n--- Proof Verification Check ---");
-  if (loadedShapes.length === 0) {
-    console.log("  ✗ No verification key loaded to probe verify() with");
-    process.exitCode = 1;
+  const row = await proofEnforcementCheck(privacyPoolAddress);
+  if (row.status === "PASS") {
+    console.log(`  ✓ SNARK verification is ENFORCED (${row.detail})`);
   } else {
-    const { nullifiers, commitments } = loadedShapes[0];
-    const row = await proofEnforcementCheck(privacyPoolAddress, nullifiers, commitments);
-    if (row.status === "PASS") {
-      console.log(`  ✓ SNARK verification is ENFORCED (${row.detail})`);
-    } else {
-      console.log(`  ✗ ${row.detail}`);
-      process.exitCode = 1;
-    }
+    console.log(`  ✗ ${row.detail}`);
+    process.exitCode = 1;
   }
 
   console.log("\n=== Verification Complete ===");

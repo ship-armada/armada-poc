@@ -1,5 +1,5 @@
 // ABOUTME: Tests the proof-enforcement row of verify_deployment against real pool deployments.
-// ABOUTME: A pool whose verify() accepts an all-zero proof (the test-only bypass) must fail the check.
+// ABOUTME: The test-only bypass must fail the check whether or not its skip flag is on.
 import { expect } from "chai";
 import { ethers } from "hardhat";
 import * as fs from "fs";
@@ -44,8 +44,20 @@ describe("proofEnforcementCheck", function () {
   // the pairing check and verify() must return false. This is the state every deploy should be in.
   it("passes when verify() rejects an all-zero proof", async function () {
     const pool = await deployPool("PrivacyPool", true);
-    const check = await proofEnforcementCheck(await pool.getAddress(), SHAPE.nullifiers, SHAPE.commitments);
+    const check = await proofEnforcementCheck(await pool.getAddress());
     expect(check.status).to.equal("PASS");
+    expect(check.detail).to.contain(`${SHAPE.nullifiers}x${SHAPE.commitments}`);
+  });
+
+  // WHY: verify() reverts for a shape without a key, so the check must probe a shape that has
+  // one. A deploy that loaded only a later shape is still checked rather than reported as failing.
+  it("probes the first shape that has a verification key", async function () {
+    const pool = await deployPool("PrivacyPool", false);
+    const later = TESTING_ARTIFACT_CONFIGS[1];
+    await loadVerificationKeys(pool, [later], false);
+    const check = await proofEnforcementCheck(await pool.getAddress());
+    expect(check.status).to.equal("PASS");
+    expect(check.detail).to.contain(`${later.nullifiers}x${later.commitments}`);
   });
 
   // WHY: PrivacyPoolProofBypass is a test-only harness whose owner can make verify() accept any
@@ -54,17 +66,28 @@ describe("proofEnforcementCheck", function () {
   it("fails when verify() accepts an all-zero proof (test-only bypass deployed)", async function () {
     const pool = await deployPool("PrivacyPoolProofBypass", true);
     await pool.setSkipProofVerification(true);
-    const check = await proofEnforcementCheck(await pool.getAddress(), SHAPE.nullifiers, SHAPE.commitments);
+    const check = await proofEnforcementCheck(await pool.getAddress());
     expect(check.status).to.equal("FAIL");
-    expect(check.detail).to.contain("proofs are not enforced");
+    expect(check.detail).to.contain("PrivacyPoolProofBypass");
   });
 
-  // WHY: without a key for the probed shape, verify() reverts before the pairing check, so
-  // enforcement was not actually tested. That must not be reported as a pass.
-  it("fails when the probed shape has no verification key", async function () {
-    const pool = await deployPool("PrivacyPool", false);
-    const check = await proofEnforcementCheck(await pool.getAddress(), SHAPE.nullifiers, SHAPE.commitments);
+  // WHY: the bypass starts with skipping off, so its verify() rejects the zero proof exactly like
+  // the production pool. Its owner can switch skipping on at any time afterwards, so the check
+  // must identify the contract itself, not only how verify() behaves today.
+  it("fails when the test-only bypass is deployed with skipping off", async function () {
+    const pool = await deployPool("PrivacyPoolProofBypass", true);
+    expect(await pool.skipProofVerification()).to.equal(false);
+    const check = await proofEnforcementCheck(await pool.getAddress());
     expect(check.status).to.equal("FAIL");
-    expect(check.detail).to.contain("Verification key not set");
+    expect(check.detail).to.contain("PrivacyPoolProofBypass");
+  });
+
+  // WHY: without any verification key, verify() reverts before the pairing check, so
+  // enforcement was not actually tested. That must not be reported as a pass.
+  it("fails when no shape has a verification key", async function () {
+    const pool = await deployPool("PrivacyPool", false);
+    const check = await proofEnforcementCheck(await pool.getAddress());
+    expect(check.status).to.equal("FAIL");
+    expect(check.detail).to.contain("No verification key loaded");
   });
 });

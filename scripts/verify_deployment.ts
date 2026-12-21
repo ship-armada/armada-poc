@@ -38,7 +38,6 @@ import {
   getPrivacyPoolDeploymentFile,
   getGovernanceDeploymentFile,
   getYieldDeploymentFile,
-  getFeeModuleDeploymentFile,
   getCrowdfundDeploymentFile,
 } from "../config/networks";
 
@@ -146,7 +145,6 @@ async function checkPrivacyPoolWiring(
   hubPoolManifest: any,
   govManifest: any | null,
   yieldManifest: any | null,
-  feeManifest: any | null,
 ) {
   const GROUP = "Privacy Pool Wiring";
   const poolAddr = hubPoolManifest.contracts.privacyPool;
@@ -164,21 +162,6 @@ async function checkPrivacyPoolWiring(
       }
     } catch {
       fail(GROUP, "ShieldPauseController linked", "Error reading shieldPauseContract");
-    }
-  }
-
-  // Fee module
-  if (feeManifest?.contracts?.feeModuleProxy) {
-    try {
-      const feeModule = await pool.feeModule();
-      if (feeModule.toLowerCase() === feeManifest.contracts.feeModuleProxy.toLowerCase()) {
-        pass(GROUP, "FeeModule linked to pool");
-      } else {
-        fail(GROUP, "FeeModule linked to pool",
-          `Expected ${feeManifest.contracts.feeModuleProxy}, got ${feeModule}`);
-      }
-    } catch {
-      fail(GROUP, "FeeModule linked to pool", "Error reading feeModule");
     }
   }
 
@@ -299,7 +282,6 @@ async function checkGovernanceWiring(govManifest: any, crowdfundAddress: string 
 
 async function checkYieldFeeWiring(
   yieldManifest: any,
-  feeManifest: any | null,
   govManifest: any | null,
 ) {
   const GROUP = "Yield + Fee Wiring";
@@ -323,21 +305,6 @@ async function checkYieldFeeWiring(
     }
   }
 
-  // Fee module on vault
-  if (feeManifest?.contracts?.feeModuleProxy) {
-    try {
-      const vaultFeeModule = await vault.feeModule();
-      if (vaultFeeModule.toLowerCase() === feeManifest.contracts.feeModuleProxy.toLowerCase()) {
-        pass(GROUP, "YieldVault feeModule set");
-      } else {
-        fail(GROUP, "YieldVault feeModule set",
-          `Expected ${feeManifest.contracts.feeModuleProxy}, got ${vaultFeeModule}`);
-      }
-    } catch {
-      fail(GROUP, "YieldVault feeModule set", "Error reading feeModule");
-    }
-  }
-
   // Ownership transferred to timelock
   if (govManifest?.contracts?.timelockController) {
     const timelockAddr = govManifest.contracts.timelockController;
@@ -355,7 +322,7 @@ async function checkYieldFeeWiring(
           pass(GROUP, `${name} owned by timelock`);
         } else {
           warn(GROUP, `${name} owned by timelock`,
-            `Owner is ${owner} (expected if fee module not yet deployed)`);
+            `Owner is ${owner} (the deploy path does not hand yield contracts to the timelock)`);
         }
       } catch {
         fail(GROUP, `${name} owned by timelock`, "Error reading owner");
@@ -376,24 +343,6 @@ async function checkYieldFeeWiring(
       }
     } catch {
       fail(GROUP, "Adapter authorized in registry", "Error reading authorizedAdapters");
-    }
-  }
-
-  // Revenue counter fee collector
-  if (govManifest?.contracts?.revenueCounter && feeManifest?.contracts?.feeModuleProxy) {
-    try {
-      const revenueCounter = await ethers.getContractAt(
-        "RevenueCounter", govManifest.contracts.revenueCounter
-      );
-      const feeCollector = await revenueCounter.feeCollector();
-      if (feeCollector.toLowerCase() === feeManifest.contracts.feeModuleProxy.toLowerCase()) {
-        pass(GROUP, "RevenueCounter feeCollector set");
-      } else {
-        warn(GROUP, "RevenueCounter feeCollector set",
-          `feeCollector is ${feeCollector} (expected if fee module not yet deployed)`);
-      }
-    } catch {
-      fail(GROUP, "RevenueCounter feeCollector set", "Error reading feeCollector");
     }
   }
 }
@@ -808,7 +757,6 @@ async function main() {
   const yieldFile = getYieldDeploymentFile();
   const crowdfundFile = getCrowdfundDeploymentFile();
   const suffix = config.env === "local" ? "" : `-${config.env}Hub`;
-  const feeFile = getFeeModuleDeploymentFile();
 
   const hubCCTP = loadOrWarn("Treasury Config", hubCCTPFile);
   // A Launch 1 run does not load the Launch 2 manifests, so their groups never run.
@@ -816,7 +764,6 @@ async function main() {
   const govManifest = loadOrWarn("Governance Wiring", govFile);
   const yieldManifest = launch1 ? null : loadOrWarn("Yield + Fee Wiring", yieldFile);
   const crowdfundManifest = loadOrWarn("ARM Token + Crowdfund", crowdfundFile);
-  const feeManifest = launch1 ? null : loadDeployment(feeFile); // Soft load — no group-level warn
 
   // Run check groups (each group only runs if its prerequisite manifests exist)
   if (hubPool) {
@@ -824,7 +771,7 @@ async function main() {
   }
 
   if (hubPool) {
-    await checkPrivacyPoolWiring(hubPool, govManifest, yieldManifest, feeManifest);
+    await checkPrivacyPoolWiring(hubPool, govManifest, yieldManifest);
   }
 
   if (govManifest) {
@@ -845,7 +792,7 @@ async function main() {
   }
 
   if (yieldManifest) {
-    await checkYieldFeeWiring(yieldManifest, feeManifest, govManifest);
+    await checkYieldFeeWiring(yieldManifest, govManifest);
   }
 
   if (govManifest && crowdfundManifest) {

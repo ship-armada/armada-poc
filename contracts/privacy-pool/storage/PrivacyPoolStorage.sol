@@ -44,7 +44,7 @@ abstract contract PrivacyPoolStorage {
     ///      custody (Shield/Transact) or proof/tree logic (Verifier/Merkle); a swappable module
     ///      would let the owner redirect funds or accept forged proofs, reintroducing the trust
     ///      assumption rejected in issue #55. Mutable configuration lives in the setters on
-    ///      PrivacyPool (fees, adapter registry (set-once), fee module, pause controller). NOTE: the VerifierModule contract is immutable, but its verification KEYS
+    ///      PrivacyPool (fees, adapter registry (set-once), pause controller). NOTE: the VerifierModule contract is immutable, but its verification KEYS
     ///      remain owner-settable via setVerificationKey (needed for circuit/key upgrades) — that
     ///      key-custody risk depends on who owns the pool: #349 added a two-step ownership transfer,
     ///      and handing ownership to governance is tracked in #381. See .claude/ARCHITECTURE_NOTES.md.
@@ -76,8 +76,7 @@ abstract contract PrivacyPoolStorage {
     address payable public treasury;
 
     /// @notice Flat shield fee in basis points (100 = 1%), default 0
-    /// @dev Charged only while `feeModule == address(0)`; settable only then (#155). With a fee
-    ///      module wired, this keeps its last value but is not the fee charged.
+    /// @dev Charged on every shield except a privileged caller's (ShieldModule._transferTokenIn).
     uint120 public shieldFee;
 
     /// @notice DEPRECATED — unshield is free per spec.
@@ -173,10 +172,6 @@ abstract contract PrivacyPoolStorage {
     /// @dev ShieldModule calls IShieldPauseController(shieldPauseContract).shieldsPaused()
     ///      to check if shields are paused. When address(0), shields are never paused.
     address public shieldPauseContract;
-
-    /// @notice Fee module address (ArmadaFeeModule proxy) for centralized fee calculation.
-    /// @dev When address(0), ShieldModule falls back to the flat shieldFee calculation.
-    address public feeModule;
 
     /// @notice Reentrancy guard status for the router's state-changing entry points.
     /// @dev 0 = NOT_ENTERED, 1 = ENTERED. 0-based so a fresh slot needs no constructor init and the

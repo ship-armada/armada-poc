@@ -11,7 +11,7 @@
   "setup": [
     "MockUSDCV2 mints (ALICE 10_000, BOB 1_000, CAROL 1_000 USDC) + max approvals to POOL",
     "MaliciousReentrantToken mint(ALICE, 100) + approve(POOL, max)",
-    "Genesis mocks: MockShieldPauseController, MockConfigurableFeeModule, MockAdapterRegistry, MaliciousReentrantToken (deploy order is load-bearing for address determinism)",
+    "Genesis mocks: MockShieldPauseController, MockAdapterRegistry, MaliciousReentrantToken (deploy order is load-bearing for address determinism)",
     "MaliciousReentrantToken.setAttack(POOL, 1=shield)"
   ],
   "requiresImpersonation": null,
@@ -19,7 +19,7 @@
     {
       "from": "DEPLOYER",
       "to": "MALICIOUS_TOKEN",
-      "toAddress": "0x1429859428C0aBc9C2C47C8Ee9FBaf82cFA0F20f",
+      "toAddress": "0xCD8a1C3ba11CF5ECfa6267617243239504a98d90",
       "calldata": "0x860fb2e20000000000000000000000007a2088a1bfc9d81c55368ae168c2c02570cb814f0000000000000000000000000000000000000000000000000000000000000001",
       "description": "arm the reentrancy attack against pool.shield"
     }
@@ -29,7 +29,7 @@
     "fromAddress": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
     "to": "POOL",
     "toAddress": "0x7a2088a1bFc9d81c55368AE168C2C02570cB814F",
-    "calldata": "0xcd6a3d7f000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001169c0e9023b41efddc1a0929a067227ede09d848ae10564b35c11812f6abdae400000000000000000000000000000000000000000000000000000000000000000000000000000000000000001429859428c0abc9c2c47c8ee9fbaf82cfa0f20f000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f424008f63e031362aabd4f58d4cbe939471e00f87a58446eae0aafbeb6af53d9e69dd6a6344e78406a574dff65654186bca8a62a22ca8c45acc6533abec825a1f6ac62252e45762451456e743352042604d7257cfce72fd137b06c3a7b78671a8464583692bcc208b841c2252437e356680f494cd6abe7e8be307601feda5b9f6621",
+    "calldata": "0xcd6a3d7f000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001169c0e9023b41efddc1a0929a067227ede09d848ae10564b35c11812f6abdae40000000000000000000000000000000000000000000000000000000000000000000000000000000000000000cd8a1c3ba11cf5ecfa6267617243239504a98d90000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f424008f63e031362aabd4f58d4cbe939471e00f87a58446eae0aafbeb6af53d9e69dd6a6344e78406a574dff65654186bca8a62a22ca8c45acc6533abec825a1f6ac62252e45762451456e743352042604d7257cfce72fd137b06c3a7b78671a8464583692bcc208b841c2252437e356680f494cd6abe7e8be307601feda5b9f6621",
     "value": "0x0",
     "decodedCall": {
       "function": "shield",
@@ -43,7 +43,7 @@
     "pool.treeNumber": "0x0",
     "pool.nextLeafIndex": "0x2",
     "pool.merkleRoot": "0x281ca60c48f66c59afc21f4489fa7a93d01f4378330ed1ebfc5632d1ca79dd10",
-    "pool.lastEventBlock": "0x6f",
+    "pool.lastEventBlock": "0x6b",
     "usdc.balanceOf[POOL]": "0x260d360",
     "usdc.balanceOf[ALICE]": "0x2540be400",
     "usdc.balanceOf[BOB]": "0x3a699d00",
@@ -53,9 +53,9 @@
   },
   "result": {
     "status": 0,
-    "txHash": "0x8ffa10575057f1b924213717ef71f032b049798f5caf4b74f390f5d5e6959f81",
-    "blockNumber": 119,
-    "gasUsed": "0x18aa0",
+    "txHash": "0x4ab80da5cefd29c5966986fa55528b6f3d11a702f455985b2f5f8e48ca0397ed",
+    "blockNumber": 115,
+    "gasUsed": "0x15fc2",
     "returnData": null,
     "revert": {
       "kind": "Error(string)",
@@ -68,7 +68,7 @@
     "pool.treeNumber": "0x0",
     "pool.nextLeafIndex": "0x2",
     "pool.merkleRoot": "0x281ca60c48f66c59afc21f4489fa7a93d01f4378330ed1ebfc5632d1ca79dd10",
-    "pool.lastEventBlock": "0x6f",
+    "pool.lastEventBlock": "0x6b",
     "usdc.balanceOf[POOL]": "0x260d360",
     "usdc.balanceOf[ALICE]": "0x2540be400",
     "usdc.balanceOf[BOB]": "0x3a699d00",
@@ -82,7 +82,6 @@
     "deployments": {
       "privacyPool": "deployments/privacy-pool-hub.json",
       "cctp": "deployments/hub-v3.json",
-      "feeModule": "deployments/fee-module-hub.json",
       "governance": "deployments/governance-hub.json"
     },
     "addressBook": {
@@ -94,12 +93,10 @@
       "POOL": "0x7a2088a1bFc9d81c55368AE168C2C02570cB814F",
       "VERIFIER_MODULE": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
       "USDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-      "FEE_MODULE": "0xb7278A61aa25c888815aFC32Ad3cC52fF24fE575",
-      "MOCK_PAUSE": "0xc351628EB244ec633d5f21fBD6621e1a683B1181",
-      "MOCK_FEE_MODULE": "0xFD471836031dc5108809D173A067e8486B9047A3",
-      "MOCK_ADAPTER_REGISTRY": "0xcbEAF3BDe82155F56486Fb5a1072cb8baAf547cc",
-      "MALICIOUS_TOKEN": "0x1429859428C0aBc9C2C47C8Ee9FBaf82cFA0F20f"
+      "MOCK_PAUSE": "0x5f3f1dBD7B74C6B46e8c44f98792A1dAf8d69154",
+      "MOCK_ADAPTER_REGISTRY": "0xb7278A61aa25c888815aFC32Ad3cC52fF24fE575",
+      "MALICIOUS_TOKEN": "0xCD8a1C3ba11CF5ECfa6267617243239504a98d90"
     }
   },
-  "capturedAt": "2026-12-21T17:59:53.533Z"
+  "capturedAt": "2026-12-21T21:31:46.784Z"
 }

@@ -132,8 +132,7 @@ async function main() {
   const armadaYieldAdapterAddress = await armadaYieldAdapter.getAddress();
   console.log(`   ArmadaYieldAdapter: ${armadaYieldAdapterAddress}`);
 
-  // Yield contract ownership transfers to timelock are handled by deploy_fee_module.ts
-  // after all owner-gated configuration (link + fee module wiring) is complete.
+  // Yield contract ownership stays with the deployer: no deploy step hands it to the timelock.
 
   // Save deployment
   const deployment: YieldDeployment = {

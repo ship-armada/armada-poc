@@ -1,7 +1,7 @@
 {
   "id": "v2-shield-privileged-adapter",
   "category": "shield",
-  "description": "CAROL (authorized in the registry) shields 20 USDC with the fee module wired (50 bps base take): fee = 0, full value committed (D-18 registry-derived exemption).",
+  "description": "CAROL (authorized in the registry) shields 20 USDC with the flat 50 bps shield fee set: fee = 0, full value committed (D-18 registry-derived exemption).",
   "specRefs": [
     "§7.1",
     "§7.3"
@@ -13,7 +13,7 @@
   "setup": [
     "MockUSDCV2 mints (ALICE 10_000, BOB 1_000, CAROL 1_000 USDC) + max approvals to POOL",
     "MaliciousReentrantToken mint(ALICE, 100) + approve(POOL, max)",
-    "Genesis mocks: MockShieldPauseController, MockConfigurableFeeModule, MockAdapterRegistry, MaliciousReentrantToken (deploy order is load-bearing for address determinism)"
+    "Genesis mocks: MockShieldPauseController, MockAdapterRegistry, MaliciousReentrantToken (deploy order is load-bearing for address determinism)"
   ],
   "requiresImpersonation": null,
   "setupTxs": [],
@@ -66,9 +66,9 @@
   },
   "result": {
     "status": 1,
-    "txHash": "0x3237867e46820cb18946fb994ea365872cc2c8e2ba3ba39319b18681a5b70054",
-    "blockNumber": 110,
-    "gasUsed": "0xcc701",
+    "txHash": "0x1575a57bea19a4e9c25ff3fda89b5a763b1c7550464f2a46d1d2220effd0f8af",
+    "blockNumber": 106,
+    "gasUsed": "0xcc6b7",
     "returnData": null,
     "revert": null,
     "events": [
@@ -104,7 +104,7 @@
     "pool.treeNumber": "0x0",
     "pool.nextLeafIndex": "0x1",
     "pool.merkleRoot": "0x133f21b0171163ca5e4ad691296915cec2258131db105230cb0ff38ccf1962ac",
-    "pool.lastEventBlock": "0x6e",
+    "pool.lastEventBlock": "0x6a",
     "usdc.balanceOf[POOL]": "0x1312d00",
     "usdc.balanceOf[ALICE]": "0x2540be400",
     "usdc.balanceOf[BOB]": "0x3b9aca00",
@@ -118,7 +118,6 @@
     "deployments": {
       "privacyPool": "deployments/privacy-pool-hub.json",
       "cctp": "deployments/hub-v3.json",
-      "feeModule": "deployments/fee-module-hub.json",
       "governance": "deployments/governance-hub.json"
     },
     "addressBook": {
@@ -130,12 +129,10 @@
       "POOL": "0x7a2088a1bFc9d81c55368AE168C2C02570cB814F",
       "VERIFIER_MODULE": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
       "USDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-      "FEE_MODULE": "0xb7278A61aa25c888815aFC32Ad3cC52fF24fE575",
-      "MOCK_PAUSE": "0xc351628EB244ec633d5f21fBD6621e1a683B1181",
-      "MOCK_FEE_MODULE": "0xFD471836031dc5108809D173A067e8486B9047A3",
-      "MOCK_ADAPTER_REGISTRY": "0xcbEAF3BDe82155F56486Fb5a1072cb8baAf547cc",
-      "MALICIOUS_TOKEN": "0x1429859428C0aBc9C2C47C8Ee9FBaf82cFA0F20f"
+      "MOCK_PAUSE": "0x5f3f1dBD7B74C6B46e8c44f98792A1dAf8d69154",
+      "MOCK_ADAPTER_REGISTRY": "0xb7278A61aa25c888815aFC32Ad3cC52fF24fE575",
+      "MALICIOUS_TOKEN": "0xCD8a1C3ba11CF5ECfa6267617243239504a98d90"
     }
   },
-  "capturedAt": "2026-12-21T17:59:44.533Z"
+  "capturedAt": "2026-12-21T21:31:37.785Z"
 }

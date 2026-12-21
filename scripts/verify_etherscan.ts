@@ -1,5 +1,5 @@
 // ABOUTME: Verifies deployed contracts (Sepolia or mainnet) on Etherscan using deployment manifests.
-// ABOUTME: Hub only — verifies governance + crowdfund + privacy pool + yield + aave + fee module (the pool is single-chain).
+// ABOUTME: Hub only — verifies governance + crowdfund + privacy pool + yield + aave (the pool is single-chain).
 
 /**
  * Verify Contracts on Etherscan
@@ -37,7 +37,6 @@ import {
   getPrivacyPoolDeploymentFile,
   getYieldDeploymentFile,
   getAaveMockDeploymentFile,
-  getFeeModuleDeploymentFile,
   getCCTPDeploymentFile,
 } from "../config/networks";
 import { loadDeployment } from "./deploy-utils";
@@ -287,7 +286,7 @@ export function privacyPoolVerifyTasks(pool: any): VerifyTask[] {
 }
 
 /**
- * Build privacy-pool + yield + aave + fee-module tasks for the hub.
+ * Build privacy-pool + yield + aave tasks for the hub.
  * Modules linked to Poseidon libraries (Merkle/Shield/Transact) are skipped because the
  * library addresses aren't recorded in any manifest; the user-meaningful surface is the
  * PrivacyPool router which IS verified.
@@ -297,7 +296,6 @@ async function buildHubProtocolTasks(): Promise<VerifyTask[]> {
   const yieldD = loadDeployment(getYieldDeploymentFile());
   const aave = loadDeployment(getAaveMockDeploymentFile("hub"));
   const gov = loadDeployment(getGovernanceDeploymentFile());
-  const feeMod = loadDeployment(getFeeModuleDeploymentFile());
   const cctp = loadDeployment(getCCTPDeploymentFile("hub"));
 
   const tasks: VerifyTask[] = [];
@@ -337,27 +335,6 @@ async function buildHubProtocolTasks(): Promise<VerifyTask[]> {
 
   if (aave?.contracts) {
     tasks.push({ name: "MockAaveSpoke", address: aave.contracts.mockAaveSpoke, constructorArguments: [] });
-  }
-
-  if (feeMod?.contracts && gov?.contracts && pool?.contracts && yieldD?.contracts) {
-    const ArmadaFeeModule = await ethers.getContractFactory("ArmadaFeeModule");
-    const initData = ArmadaFeeModule.interface.encodeFunctionData("initialize", [
-      gov.contracts.timelockController, // owner on non-local
-      gov.contracts.treasury,
-      pool.contracts.privacyPool,
-      yieldD.contracts.armadaYieldVault,
-      pool.cctp.usdc,
-    ]);
-    tasks.push(
-      { name: "ArmadaFeeModule (implementation)", address: feeMod.contracts.feeModuleImpl, constructorArguments: [] },
-      // ERC1967Proxy(implementation, data)
-      {
-        name: "ArmadaFeeModule (proxy)",
-        address: feeMod.contracts.feeModuleProxy,
-        constructorArguments: [feeMod.contracts.feeModuleImpl, initData],
-        contract: "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol:ERC1967Proxy",
-      },
-    );
   }
 
   return tasks;

@@ -5,7 +5,7 @@
 The project is transitioning from POC to production and ships in two launches:
 
 1. **Crowdfund + Governance** (near-term) — the token sale and on-chain governance stack. Apps live in `crowdfund-ui/` (committer, admin); see `specs/` for the governance, crowdfund, and operations specs.
-2. **Shielded Pool** (later) — the privacy pool, yield vault, and fee module. Deploys after the sale via governance proposals. The user app (shield/unshield/yield/payments) lives in its own repo: [ship-armada/armada-interface](https://github.com/ship-armada/armada-interface).
+2. **Shielded Pool** (later) — the privacy pool and yield vault. The pool charges a flat shield fee; integrator fees and shielded protocol-fee notes come in K-4 (#683). Deploys after the sale via governance proposals. The user app (shield/unshield/yield/payments) lives in its own repo: [ship-armada/armada-interface](https://github.com/ship-armada/armada-interface).
 
 This README covers the **local privacy-pool + shielded-yield demo**. For the crowdfund/governance apps and their deploy flows, see `CLAUDE.md`, `crowdfund-ui/`, and `specs/`.
 
@@ -182,7 +182,7 @@ poc/
 │   │   ├── ArmadaYieldAdapter.sol
 │   │   └── MockAaveSpoke.sol
 │   ├── governance/         # Governance, treasury, crowdfund, revenue contracts
-│   ├── fees/               # ArmadaFeeModule (volume tiers, integrators)
+│   ├── fees/               # IArmadaFeeModule (optional fee-module interface read by the yield vault)
 │   ├── cctp/MockUSDCV2.sol # Local USDC mock (EIP-2612 permit)
 │   └── Faucet.sol          # Test token faucet
 ├── crowdfund-ui/           # Crowdfund committer + admin apps (Launch 1)

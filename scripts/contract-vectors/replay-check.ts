@@ -289,11 +289,15 @@ async function main() {
     const [deployer, alice, bob, carol] = signers;
     console.log("genesis: deploying capture mocks + funding accounts...");
     const mockPause = await deployMock(deployer, "MockShieldPauseController");
-    const mockFee = await deployMock(deployer, "MockConfigurableFeeModule");
+    // The fee-module mock exists only in corpora captured while the pool had a
+    // fee module (v1); the v2 corpus has none since #683.
+    const mockFee = addressBook.MOCK_FEE_MODULE
+      ? await deployMock(deployer, "MockConfigurableFeeModule")
+      : null;
     // v2 corpus extras (post-drift delta corpus, capture-v2.ts) deploy in the
     // SAME position as at capture time: registry mock and reentrancy token
-    // immediately after the fee mock, BEFORE funding (nonce order is
-    // load-bearing for address determinism).
+    // immediately after the pause (and any fee) mock, BEFORE funding (nonce
+    // order is load-bearing for address determinism).
     let evil: any;
     if (addressBook.MOCK_ADAPTER_REGISTRY) {
       const mockRegistry = await deployMock(deployer, "MockAdapterRegistry");
@@ -313,11 +317,11 @@ async function main() {
     }
     if (
       mockPause.address !== addressBook.MOCK_PAUSE ||
-      mockFee.address !== addressBook.MOCK_FEE_MODULE
+      (mockFee !== null && mockFee.address !== addressBook.MOCK_FEE_MODULE)
     ) {
       console.error("genesis: mock addresses diverge from the manifest addressBook —");
       console.error(`  pause: ${mockPause.address} vs ${addressBook.MOCK_PAUSE}`);
-      console.error(`  fee:   ${mockFee.address} vs ${addressBook.MOCK_FEE_MODULE}`);
+      if (mockFee !== null) console.error(`  fee:   ${mockFee.address} vs ${addressBook.MOCK_FEE_MODULE}`);
       console.error("  replay must start from a freshly booted fixturenet (see README).");
       process.exit(1);
     }

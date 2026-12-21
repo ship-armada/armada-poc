@@ -10,12 +10,8 @@
  *   Phase 3: Privacy Pool (hub only) — must follow Phase 2 (needs treasury address from governance)
  *   Phase 4: Mock Aave + Yield (hub only) — must follow Phase 2 (needs adapter registry from governance)
  *   Phase 5: Hub pool linking — needs deployer to still own the YieldAdapter (setPrivacyPool)
- *   Phase 6: Fee module + yield-ownership transfer to timelock — MUST follow Phase 5 because
- *            deploy_fee_module.ts transfers adapter ownership at the end, after which Phase 5's
- *            owner-gated adapter.setPrivacyPool() would revert.
- *   Phase 7: Gasless shield wrapper (hub only) — must follow Phase 3 (needs the privacy-pool
- *            address). Independent of phases 4–6; placed last so existing phase numbers stay
- *            stable.
+ *   Phase 6: Gasless shield wrapper (hub only) — must follow Phase 3 (needs the privacy-pool
+ *            address). Independent of phases 4–5.
  *
  * Prerequisites:
  *   - source config/sepolia.env
@@ -26,7 +22,7 @@
  *   npx ts-node scripts/deploy_sepolia.ts [--phase N]
  *
  * Options:
- *   --phase N     Run only phase N (1-7)
+ *   --phase N     Run only phase N (1-6)
  */
 
 import { execSync } from "child_process";
@@ -122,8 +118,6 @@ async function main() {
   // ========== Phase 4: Yield Infrastructure (deploy only — no ownership transfer) ==========
   // Must follow Phase 2: deploy_yield.ts requires the governance manifest
   // (needs AdapterRegistry address from governance deployment).
-  // Fee module is deferred to Phase 6 because it transfers adapter ownership to the timelock
-  // and Phase 5's link script needs the deployer to still own the adapter.
   if (shouldRun(4)) {
     console.log("\n" + "#".repeat(60));
     console.log("  PHASE 4: Yield Infrastructure (Hub Only)");
@@ -152,27 +146,12 @@ async function main() {
     );
   }
 
-  // ========== Phase 6: Fee Module + ownership transfer ==========
-  // Runs after link so adapter ownership is still with the deployer when Phase 5 fires.
-  // deploy_fee_module.ts wires the fee module into PrivacyPool + YieldVault, then transfers
-  // yield ownership to the timelock as its final step.
-  if (shouldRun(6)) {
-    console.log("\n" + "#".repeat(60));
-    console.log("  PHASE 6: Fee Module + ownership transfer (Hub Only)");
-    console.log("#".repeat(60));
-
-    run(
-      "npx hardhat run scripts/deploy_fee_module.ts --network sepoliaHub",
-      "Deploying Fee Module"
-    );
-  }
-
-  // ========== Phase 7: Gasless Shield Wrapper ==========
+  // ========== Phase 6: Gasless Shield Wrapper ==========
   // Depends only on Phase 3 (privacy-pool address + USDC). The wrapper is permissionless: any
   // relayer may submit, and it stores no owner or relayer address.
-  if (shouldRun(7)) {
+  if (shouldRun(6)) {
     console.log("\n" + "#".repeat(60));
-    console.log("  PHASE 7: Gasless Shield Wrapper");
+    console.log("  PHASE 6: Gasless Shield Wrapper");
     console.log("#".repeat(60));
 
     run(

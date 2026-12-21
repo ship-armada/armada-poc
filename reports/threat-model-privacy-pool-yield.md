@@ -4,7 +4,9 @@
 **Date:** 2026-10-28, reviewed against `main` at `d2f69747`
 **Authorities:** `specs/PRIVACY_POOL_CONTRACT.md` (pool behaviour and consensus-critical surface), `specs/CONTRACT_REWRITE_DEVIATIONS.md` (D-n decisions), `specs/FEE_STRUCTURE.md` (fees)
 
-> **Scope note: the pool is single-chain (#681).** `PrivacyPoolClient`, `CCTPHookRouter`, `GaslessShieldWrapperClient`, `atomicCrossChainUnshield` and the CCTP message handlers are not part of the current contracts. The cross-chain (CCTP) threats in this model apply to the archived design at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`): the Unshield and Cross-Chain table (except XC-13 and XC-14, and the local unshield-to-pool guard in XC-02, which apply to `transact`), the client cases of SH-08 and SH-09, SH-11, AD-02, AD-03, AD-07, TA-01, TA-02, the `PrivacyPoolClient + CCTPHookRouter` coverage row, gap 3, the CCTP half of gap 8, and the remaining cross-chain clauses (e.g. in TA-05, TA-07, TA-09). The rest of the model describes the current single-chain pool.
+> **Scope note: the pool is single-chain (#681).** `PrivacyPoolClient`, `CCTPHookRouter`, `GaslessShieldWrapperClient`, `atomicCrossChainUnshield` and the CCTP message handlers are not part of the current contracts. The cross-chain (CCTP) threats in this model apply to the archived design at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`): the Unshield and Cross-Chain table (except XC-13 and XC-14, and the local unshield-to-pool guard in XC-02, which apply to `transact`), the client cases of SH-08 and SH-09, SH-11, AD-02, AD-03, AD-07, TA-01, TA-02, the `PrivacyPoolClient + CCTPHookRouter` coverage row, gap 3, the CCTP half of gap 8, and the remaining cross-chain clauses (e.g. in TA-05, TA-07, TA-09).
+>
+> **The pool has no fee module (#683).** `ArmadaFeeModule` is not part of the current contracts, and the pool charges only its flat shield fee (§7.3 of the pool spec); its `integrator` argument is unused. The fee-module threats apply to the archived design at the same tag (see `ARCHIVED.md`): the Fee Module table, AD-05, the `ArmadaFeeModule` architecture bullet, Roles row and coverage row, gaps 5 and 6, and the remaining fee-module clauses (e.g. in AD-08). The vault still has an optional fee-module pointer, which no deploy sets; YD-09, YD-12 and YD-13 concern that pointer. The rest of the model describes the current single-chain pool.
 
 Off-chain components (relayers, `@armada/sdk`, armada-interface, Circle CCTP, Aave, the circuits and their trusted setup, governance) appear only as trust assumptions (§ Trust Assumptions). The Launch 1 governance and crowdfund contracts are covered by `threat-model-governance-crowdfund.md`.
 
@@ -15,7 +17,7 @@ References name the contract and function, or the revert string, rather than lin
 ## Architecture Summary
 
 - **PrivacyPool (hub):** non-upgradeable router. Delegatecalls four modules that are assigned once in `initialize()` (deployer-only) and have no setter (module immutability, #79). All state lives in `PrivacyPoolStorage` (append-only within a deployment, `__gap`). `shield` and `transact` are `nonReentrant`. Groth16 verification runs in the router's `verify` (D-17); there is no verification bypass (D-26).
-- **ShieldModule:** `shield` (balance-delta-checked pull). Charges the shield fee through the fee module, or a flat fee when none is wired (D-24).
+- **ShieldModule:** `shield` (balance-delta-checked pull). Charges non-privileged callers the flat shield fee (≤ 10%), paid to the treasury; privileged callers pay nothing.
 - **TransactModule:** `transact` (private transfers + unshield).
 - **MerkleModule:** depth-16 Poseidon incremental Merkle tree with rollover; `rootHistory` keeps every root.
 - **VerifierModule:** owner-set verifying keys per (nullifiers, commitments) shape.
@@ -31,9 +33,9 @@ References name the contract and function, or the revert string, rather than lin
 
 | Role | Holder today | Powers |
 |------|--------------|--------|
-| Pool owner | Deployer EOA on every network, until the governance handover (#381 §3) | Verifying keys; fee module; shield-pause controller; blocklist; flat shield fee (≤10%, only with no fee module); adapter registry (set once); two-step ownership transfer |
+| Pool owner | Deployer EOA on every network, until the governance handover (#381 §3) | Verifying keys; shield-pause controller; blocklist; flat shield fee (≤10%); adapter registry (set once); two-step ownership transfer |
 | Fee module owner | Deployer locally; Launch 1 timelock on non-local deploys | Rates within caps; `privacyPool` / `yieldVault` pointers; UUPS upgrade |
-| Vault / adapter owner | Same as fee module | Vault: local yield fee (1–50%, only with no fee module), fee module pointer. Adapter: `privacyPool` pointer, `rescueTokens` |
+| Vault / adapter owner | Deployer EOA on every network (#381 §3) | Vault: local yield fee (1–50%, only with no fee module), fee module pointer. Adapter: `privacyPool` pointer, `rescueTokens` |
 | Governance | Launch 1 timelock (being replaced) | Adapter registry contents; shield pause and wind-down |
 | Relayers | Anyone | No on-chain privilege: gasless submission is permissionless |
 
@@ -67,7 +69,7 @@ References name the contract and function, or the revert string, rather than lin
 | SH-04 | **Fee-on-transfer / rebasing tokens** | Pool credits more than it received | Balance-delta check on every pull into the pool. Rebasing tokens pass (each transfer is exact at the time); damage is isolated per token; blocklist is reactive | `PrivacyPoolSolvencyInvariant` `invariant_poolCoversUnspentNotesPerToken` (well-behaved tokens only); no fee-on-transfer mock (#645) | Fee-on-transfer mitigated; rebasing Accepted |
 | SH-05 | **Blocklist bypass or abuse** | Shield a blocked token; block USDC to stop deposits; trap holders | Blocklist checked on shield; USDC can't be blocklisted; exits never blocked | adversarial: "cannot blocklist USDC (the pool's core asset)", "still allows unshielding a token after it is blocklisted (exit path)" | Mitigated (owner can still block ayUSDC, halting `lendAndShield`) |
 | SH-06 | **Fee-exempt privilege abuse** | Non-adapter shields fee-free | `_isPrivilegedShieldCaller` reads the registry (authorized or withdraw-only); registry pointer set-once (#370) | adversarial "(#370)" cases; golden vectors `v2-shield-privileged-adapter`, `v2-shield-unprivileged-with-registry` | Mitigated |
-| SH-07 | **Fee split / conservation error** | Take or integrator fee mis-paid, or note + fee ≠ amount pulled | `ArmadaFeeModule.calculateShieldFee` caps (take ≤ 10%, integrator ≤ 5%); checked subtraction; treasury fixed at init | `FeeAccountingIntegrationInvariant.t.sol`; `ArmadaFeeModule.t.sol` `testFuzz_calculateShieldFee_withIntegrator_totalNeverExceedsAmount`; `HalmosFee` `check_feeConservation` (mirrored flat-fee formula) | Mitigated; the pool also validates any module's split (FM-10, #640) |
+| SH-07 | **Fee conservation error** | Fee mis-paid, or note + fee ≠ amount pulled | Flat fee `amount × shieldFee / 10000` (floor), `shieldFee ≤ MAX_SHIELD_FEE_BPS` (10%); checked subtraction; fee paid only to the treasury, fixed at init; no integrator fee | `PrivacyPoolShieldFeeGuard.t.sol` (`test_shieldPaysFlatFeeToTreasury`, `test_integratorArgumentChangesNothing`); `HalmosFee` `check_feeConservation` (mirrored flat-fee formula) | Mitigated |
 | SH-08 | **Gasless note / integrator substitution** | Submitter changes npk, inflates fee note, swaps integrator, maxFee or finality | Hub intent signs the full shield array + integrator; client intent signs both notes, maxFee, finality | `gasless/GaslessShieldWrapper.t.sol`: `test_gaslessShield_substitutedUserNpkReverts`, `test_gaslessShield_inflatedFeeNoteReverts`, `test_gaslessShield_substitutedIntegratorReverts`; client: `test_gaslessCrossChainShield_substitutedMaxFeeReverts` | Mitigated (client fee-note and finality substitution untested, #645) |
 | SH-09 | **Intent replay** | Replay, use after deadline, or on another chain or wrapper | Sequential per-user nonce consumed before external calls; deadline; EIP-712 domain with chain ID, verifying contract and distinct names | `test_gaslessShield_nonceReplayReverts`, `test_gaslessShield_expiredDeadlineReverts`, `test_gaslessCrossChainShield_nonceReplayReverts` | Mitigated (no nonce cancellation) |
 | SH-10 | **Permit front-run griefing** | Someone submits the public permit first so the wrapper's permit call reverts | `try permit … catch { require(allowance >= total) }`; the signed intent authorizes the spend | `test_gaslessShield_frontRunPermitDoesNotBlock`, `test_gaslessShield_permissionlessResubmitSucceeds` | Mitigated. Users can still waste relayer gas; relayers must simulate |
@@ -147,7 +149,7 @@ None of these setters has a timelock. Each is safe only while the owner is trust
 | AD-06 | `setAdapterRegistry` | Grant fee-exempt shields to an arbitrary caller | Set-once, non-zero (#370) | adversarial "setAdapterRegistry is set-once — a second owner call reverts" | Mitigated |
 | AD-07 | `setDefaultFinalityThreshold` | Arbitrary outbound finality | Only 1000 or 2000 | adversarial invalid-threshold cases | Mitigated |
 | AD-08 | Ownership transfer | Typo loses admin; hijack | Two-step `transferOwnership` / `acceptOwnership`; no renounce (D-23). Vault, adapter and fee module are still one-step | `PrivacyPoolOwnership.t.sol` | Mechanism mitigated (#349); custody Open (#381) |
-| AD-09 | Deploy-time owners | Pool stays with the deployer EOA; on non-local networks fee module, vault and adapter go to the abandoned Launch 1 timelock | `TODO(#381 §3)` in `deploy_privacy_pool.ts` | — | Open (#381 §3) |
+| AD-09 | Deploy-time owners | Pool, vault and adapter stay with the deployer EOA on every network | `TODO(#381 §3)` in `deploy_privacy_pool.ts` | — | Open (#381 §3) |
 
 ---
 
@@ -163,7 +165,7 @@ None of these setters has a timelock. Each is safe only while the owner is trust
 | TA-06 | **`@armada/sdk`** | Byte-exact note, npk and ciphertext derivation; bound-params hash; adaptParams encoders | Hash mismatch fails closed; a wrong npk or ciphertext makes notes unspendable (permanent loss) | Golden vectors shared with the contracts; SDK prove-and-verify tests | Accepted |
 | TA-07 | **armada-interface** | Building correct requests; showing correct fees; not leaking keys | Mis-built notes are unspendable; misleading fee display | Contract-side validation (SH-02, D-25); proof binding | Accepted. Delivery status relies on a POC-only endpoint (armada-interface#122) |
 | TA-08 | **Governance (new system TBD)** | Holding the AD-* powers; adapter registry; shield pause and wind-down | Every AD-* worst case | Set-once registry; immutable modules; two-step pool ownership | **Open (#381 §3)** |
-| TA-09 | **USDC issuer** (blacklist / pause) | Not freezing the pool, client, treasury, vault or recipients | Pool blacklisted: all USDC flows revert. Treasury blacklisted: fee-paying shields and vault settles revert. Integrator or unshield recipient blacklisted: those cross-chain messages become undeliverable | Treasury case recoverable by detaching the fee module with a 0 flat fee; others not | Accepted; undeliverable cases in #607 |
+| TA-09 | **USDC issuer** (blacklist / pause) | Not freezing the pool, client, treasury, vault or recipients | Pool blacklisted: all USDC flows revert. Treasury blacklisted: fee-paying shields and vault settles revert. Integrator or unshield recipient blacklisted: those cross-chain messages become undeliverable | Treasury case recoverable for shields by setting a 0 flat fee; others not | Accepted; undeliverable cases in #607 |
 
 ---
 
@@ -172,7 +174,7 @@ None of these setters has a timelock. Each is safe only while the owner is trust
 | Component | Unit | Integration | Fuzz / Invariant | Formal | Golden vectors |
 |-----------|------|-------------|------------------|--------|----------------|
 | Router + Snark verification | ✓ | ✓ (real proofs, CI E2E) | ✓ | — | ✓ |
-| ShieldModule | ✓ | ✓ | ✓ (solvency, fee accounting) | Halmos (mirrored flat-fee formula) | ✓ |
+| ShieldModule | ✓ | ✓ | ✓ (solvency) | Halmos (mirrored flat-fee formula) | ✓ |
 | TransactModule | ✓ | ✓ | ✓ (solvency, tamper actions) | — | ✓ |
 | MerkleModule | ✓ (getter only for rollover) | ✓ | Re-implementation only | — | ✓ |
 | VerifierModule | ✓ | ✓ | — | — | ✓ |
@@ -187,7 +189,7 @@ None of these setters has a timelock. Each is safe only while the owner is trust
 ## Gaps and Recommendations
 
 1. **Trusted setup (#406).** Mainnet blocker: the verifying keys come from the dev ptau.
-2. **Owner key custody (#381 §3).** Every AD-* power sits with the deployer EOA (pool) or the abandoned Launch 1 timelock (fee module, vault, adapter on non-local deploys). Several are custody-level: `setShieldPauseContract` can freeze exits (`setFeeModule` is bounded since #640). The handover design is #381 §3.
+2. **Owner key custody (#381 §3).** Every AD-* power sits with the deployer EOA (pool, vault, adapter). Several are custody-level: `setShieldPauseContract` can freeze exits. The handover design is #381 §3.
 3. **Undeliverable cross-chain messages (#607).** Shields after wind-down, unshields to a blacklisted recipient, and owner reconfiguration in flight all strand funds with no refund path.
 4. **Withdraw-only bypass (#620).** After wind-down, a transfer plus a 1-wei unshield still moves value privately (XC-13).
 5. **Fee module trust (#643, #644).** The pool validates and caps the module's split (#640), but the vault can't detach a broken module or clamp its rate, and upgrade hygiene is missing.

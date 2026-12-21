@@ -31,3 +31,18 @@ The pool is single-chain: one `PrivacyPool` on the hub, with no client chains.
 
 `MockUSDCV2` stays: it is the local USDC. The CCTP manifest (`deployments/hub-v3.json` locally)
 still records the USDC address.
+
+## Fee module (#683)
+
+The pool charges one flat shield fee (`shieldFee`, owner-set, capped at 10%) to the treasury.
+Shielded protocol-fee notes and per-shield integrator fees replace the fee module in #683.
+
+| Area | Archived |
+|---|---|
+| Contracts | `contracts/fees/ArmadaFeeModule.sol` (tiers, integrator registry, yield fee, `IFeeCollector`), `contracts/test/ConfigurableFeeModule.sol` |
+| Pool surface | `setFeeModule`, `FeeModuleSet`, the `feeModule` slot, the fee-module shield branch and its split guard (#640), the "use fee module" restriction on `setShieldFee` (#155) |
+| Scripts | `scripts/deploy_fee_module.ts` (also wired `RevenueCounter.setFeeCollector` and handed the yield contracts to the timelock) |
+| Tests | `test/fee_module_integration.ts`; Foundry `ArmadaFeeModule`, `ArmadaFeeModuleInvariant`, `PrivacyPoolFeeModuleSplitGuard`, `FeeAccountingIntegrationInvariant` |
+| Golden vectors | `v2-admin-set-shield-fee-fee-module-active-revert` and the `MockConfigurableFeeModule` genesis mock of the v2 corpus |
+
+The armada-2 governor still classifies the fee-module setter selectors; it is a deployed contract.

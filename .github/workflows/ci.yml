@@ -218,7 +218,6 @@ jobs:
           npm run deploy:privacy-pool:hub
           npm run deploy:gasless-wrapper:hub
           npm run deploy:yield:hub
-          npm run deploy:fee-module
       - name: Replay v2 corpus
         if: matrix.mode == 'all'
         run: |

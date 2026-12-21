@@ -544,7 +544,7 @@ The protocol triggers an automatic wind-down if the revenue threshold is not rea
 | Revenue threshold | $10,000 cumulative | Yes (standard proposal) |
 | Deadline | December 31, 2027 | Yes (standard proposal) |
 
-The intent is to give the protocol approximately 6 months after the **shielded pool launch** to demonstrate traction. Protocol revenue only accrues through the shielded pool's fee module, which launches separately after the crowdfund, on a date not yet known. The deadline is fixed when the wind-down contract is deployed with the crowdfund, so December 31, 2027 is a deliberately conservative initial value. Once the shielded pool launch date is known, governance is expected to set the deadline to roughly 6 months after it; if the shielded pool launch slips, governance should extend the deadline before it becomes binding.
+The intent is to give the protocol approximately 6 months after the **shielded pool launch** to demonstrate traction. Protocol revenue only accrues through the shielded pool's protocol fees, which launch separately after the crowdfund, on a date not yet known. The deadline is fixed when the wind-down contract is deployed with the crowdfund, so December 31, 2027 is a deliberately conservative initial value. Once the shielded pool launch date is known, governance is expected to set the deadline to roughly 6 months after it; if the shielded pool launch slips, governance should extend the deadline before it becomes binding.
 
 The trade-off of a conservative initial deadline: if the shielded pool is delayed or never ships, participants wait longer before the permissionless wind-down becomes available. Governance can still trigger wind-down at any time via extended proposal (see GOVERNANCE.md §Wind-Down).
 

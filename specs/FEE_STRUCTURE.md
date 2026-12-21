@@ -3,6 +3,8 @@ Subject to change! Let's discuss 👋
 
 ## Overview
 
+> **Launch fee.** The privacy pool charges a single flat shield fee: `shieldFee` basis points of each shield, paid to the treasury, set by the pool owner and capped at `MAX_SHIELD_FEE_BPS` = 1000 (10%). The deploy sets it to 50 bps. Privileged callers (yield adapters in the adapter registry) pay nothing. `shield`'s `integrator` argument is unused, so no integrator fee is charged or paid. K-4 (#683) adds per-shield integrator fees (`integratorBps`) and shielded protocol-fee notes owned by the armada-2 timelock. The Armada take tiers, integrator registry, custom terms and fee-module contract described in this document are the archived fee-module design (git tag `pre-launch-scope-cut`, see `ARCHIVED.md`). The yield vault treats a fee module as optional and, with none set, uses its own `yieldFeeBps`.
+
 Armada charges fees **only at shield (deposit)**. All operations inside the shielded pool are either free or minimal.
 
 | Action | Fee |
@@ -141,9 +143,7 @@ The contract hard-caps every governance-tunable fee input. All setters revert ou
 
 Harvest cadence is separately bounded by `MIN_HARVEST_INTERVAL`/`MAX_HARVEST_INTERVAL` (`setHarvestInterval`).
 
-**Pool-side check.** The privacy pool doesn't trust the fee module's numbers. On every fee-module shield it reverts unless `armadaTake + integratorFee == totalFee`, there is no integrator fee without an integrator, and `totalFee` is at most 15% of the shield (`MAX_FEE_MODULE_SHIELD_FEE_BPS = 1500` in `ShieldModule`, the worst case these bounds allow: 10% take + 5% integrator fee). Raising the fee module's caps beyond a 15% total therefore also needs a new pool (#640, deviation D-27).
-
-**Emergency flat-fee mode.** If the fee module breaks or misbehaves, the pool owner can detach it (`PrivacyPool.setFeeModule(address(0))`). Shields then pay the pool's flat `shieldFee` (capped at 10%, all to treasury, no integrator split) instead of the fee module's rates. The flat fee can be set only in this mode: `setShieldFee` reverts while a fee module is wired (#155).
+**Pool flat fee.** The pool's own `shieldFee` is capped at 10% (`MAX_SHIELD_FEE_BPS = 1000`), all to the treasury, with no integrator split; the pool owner can set it at any time (`setShieldFee`). The pool-side split check (D-27) and the emergency flat-fee mode (D-24) belong to the archived fee-module integration (see `ARCHIVED.md`).
 
 ---
 

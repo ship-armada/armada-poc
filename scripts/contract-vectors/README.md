@@ -37,8 +37,7 @@ npm run deploy:aave:hub        # required by deploy:yield
 npm run deploy:governance      # provides pool treasury + ShieldPauseController
 npm run deploy:privacy-pool:hub
 npm run deploy:gasless-wrapper:hub
-npm run deploy:yield:hub       # required by deploy:fee-module
-npm run deploy:fee-module      # wires ArmadaFeeModule into the pool
+npm run deploy:yield:hub
 ```
 
 Sepolia is never touched: all commands run against `localhost:8545`
@@ -83,7 +82,7 @@ REPLAY_FIXTURES_DIR=test-foundry/fixtures/contract-vectors \
 REPLAY_ALL=1 REPLAY_GENESIS=1 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
 ```
 
-`--genesis` replicates the capture-time setup exactly (deploys the two capture
+`--genesis` replicates the capture-time setup exactly (deploys the capture
 mocks, mints USDC, sets approvals) and asserts the mocks land at the manifest's
 recorded addresses. Phase 2c extends this into old-vs-new replay with
 address-book substitution (see TODOs in `replay-check.ts`).
@@ -93,7 +92,7 @@ address-book substitution (see TODOs in `replay-check.ts`).
 `test-foundry/fixtures/contract-vectors-v2/` (captured by `capture-v2.ts`) covers the
 behavioral surface main absorbed after the v1 corpus (deviation register D-15..D-18) that
 the single-chain pool keeps: registry-derived shield-fee exemption, token blocklist admin,
-deployer-gated initialize, and the reentrancy guard. It has 11 vectors. It was first captured from a fixturenet deployed from
+deployer-gated initialize, and the reentrancy guard. It has 10 vectors. It was first captured from a fixturenet deployed from
 the pre-rewrite contracts and replayed 24/24 against the rewritten contracts.
 
 It was re-captured on 2026-10-14 from `main` @ `1f416cff` (the rewritten contracts, before
@@ -139,6 +138,13 @@ vectors went: `v2-admin-set-remote-pool`, `v2-admin-set-remote-pool-102`,
 `v2-admin-set-remote-hook-router`, `v2-admin-set-hook-router`, `v2-cctp-set-mock-relayer`,
 `v2-shieldin-multi-note` and `v2-shieldin-no-notes-revert`. The surface they covered is archived
 at git tag `pre-launch-scope-cut`. The remaining 11 vectors record the single-chain pool.
+
+It was re-captured on 2026-12-21 for #683, which took the fee module out of the pool and the deploy
+sequence. `v2-admin-set-shield-fee-fee-module-active-revert` went, along with the
+`MockConfigurableFeeModule` genesis mock (the archived design is at git tag `pre-launch-scope-cut`,
+see `ARCHIVED.md`). The deploy sets the flat shield fee to 50 bps, so the two shield vectors are
+priced by it. With fewer deployer transactions the genesis mocks land at new addresses. The
+remaining 10 vectors record the pool with its flat shield fee.
 
 CI (`.github/workflows/ci.yml`, job `golden-vector-replay`) replays the full v2 corpus and, on a
 separate fresh fixturenet, one vector selected by `REPLAY_IDS` (`v2-admin-set-adapter-registry`),
@@ -208,9 +214,12 @@ Compiled at capture time with the repo's bundled solc from inline sources
   `shieldsPaused/withdrawOnlyMode/emergencyPaused`. The real
   `ShieldPauseController` is security-council gated and the council is
   unset on a bare fixturenet.
-- `MockConfigurableFeeModule` — mode 0 zero-fee, mode 1 `totalFee = amount+1`
+- `MockConfigurableFeeModule` (v1 corpus only; replay-check deploys it only when the
+  address book has `MOCK_FEE_MODULE`) — mode 0 zero-fee, mode 1 `totalFee = amount+1`
   (checked-subtraction panic path), mode 2 reverting `calculateShieldFee`
   (verbatim revert-bubbling path).
+- `MockAdapterRegistry` (v2 corpus) — settable `authorizedAdapters` /
+  `withdrawOnlyAdapters` flags for the registry-derived shield-fee exemption.
 
 ## Uncovered
 
@@ -240,6 +249,6 @@ Compiled at capture time with the repo's bundled solc from inline sources
   (archived spec §7.2) — visible in `shieldin-*.json` (pool delta < minted amount).
 - v1 only: `atomicCrossChainUnshield` returns `nonce = 0` (returnData captured) and the
   mock emits two `Approval`/`Transfer` pairs (approve + pull-and-burn).
-- Malformed fee module (`totalFee > amount`) surfaces as `Panic(0x11)`
-  bubbled verbatim; a reverting fee module bubbles its reason string verbatim
-  (spec §5.7).
+- v1 only (the fee module is archived at git tag `pre-launch-scope-cut`): a malformed fee
+  module (`totalFee > amount`) surfaces as `Panic(0x11)` bubbled verbatim; a reverting fee
+  module bubbles its reason string verbatim (spec §5.7).

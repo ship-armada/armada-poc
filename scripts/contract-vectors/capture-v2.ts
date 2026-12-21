@@ -53,7 +53,6 @@ async function main() {
   if (chainId !== 31337) throw new Error("capture must run on the local hub fixturenet");
 
   const poolDeployment = require("../../deployments/privacy-pool-hub.json");
-  const feeModuleDeployment = require("../../deployments/fee-module-hub.json");
   const govDeployment = require("../../deployments/governance-hub.json");
 
   const book: Record<string, string> = {
@@ -65,7 +64,6 @@ async function main() {
     POOL: poolDeployment.contracts.privacyPool,
     VERIFIER_MODULE: poolDeployment.contracts.verifierModule,
     USDC: poolDeployment.cctp.usdc,
-    FEE_MODULE: feeModuleDeployment.contracts.feeModuleProxy,
   };
 
   const pool = await ethers.getContractAt("PrivacyPool", book.POOL);
@@ -77,14 +75,12 @@ async function main() {
 
   // ── Capture-only mocks + funding (genesis; replay-check replicates exactly) ─
   const mockPause = await deployMock(deployer, "MockShieldPauseController");
-  const mockFee = await deployMock(deployer, "MockConfigurableFeeModule");
   const mockRegistry = await deployMock(deployer, "MockAdapterRegistry");
   const evilFactory = await ethers.getContractFactory("MaliciousReentrantToken");
   const evil = await evilFactory.deploy();
   await evil.waitForDeployment();
   const evilAddr = await evil.getAddress();
   book.MOCK_PAUSE = mockPause.address;
-  book.MOCK_FEE_MODULE = mockFee.address;
   book.MOCK_ADAPTER_REGISTRY = mockRegistry.address;
   book.MALICIOUS_TOKEN = evilAddr;
 
@@ -101,7 +97,7 @@ async function main() {
   const FUNDING_SETUP = [
     "MockUSDCV2 mints (ALICE 10_000, BOB 1_000, CAROL 1_000 USDC) + max approvals to POOL",
     "MaliciousReentrantToken mint(ALICE, 100) + approve(POOL, max)",
-    "Genesis mocks: MockShieldPauseController, MockConfigurableFeeModule, MockAdapterRegistry, MaliciousReentrantToken (deploy order is load-bearing for address determinism)",
+    "Genesis mocks: MockShieldPauseController, MockAdapterRegistry, MaliciousReentrantToken (deploy order is load-bearing for address determinism)",
   ];
 
   const recorder = new Recorder({
@@ -114,7 +110,6 @@ async function main() {
     deployments: {
       privacyPool: "deployments/privacy-pool-hub.json",
       cctp: "deployments/hub-v3.json",
-      feeModule: "deployments/fee-module-hub.json",
       governance: "deployments/governance-hub.json",
     },
   });
@@ -140,17 +135,9 @@ async function main() {
     });
   };
 
-  // ═══ 1. Flat fee is not settable while the fee module is wired (D-24, #155) ═══
-  // The deploy sequence wires the fee module, so shields below are priced by it (50 bps base take).
-  await admin(
-    "v2-admin-set-shield-fee-fee-module-active-revert",
-    "Owner's flat shield-fee change is rejected while the fee module is wired (D-24, #155): the flat fee applies only without a fee module.",
-    "setShieldFee", [50],
-    { expectRevert: true, expectReason: "PrivacyPool: use fee module",
-      postReads: [{ key: "pool.shieldFee", read: () => pool.shieldFee() }] }
-  );
+  // The deploy sequence sets the flat shield fee to 50 bps, so the shields below are priced by it.
 
-  // ═══ 2. Adapter registry privilege (D-18) ═══
+  // ═══ 1. Adapter registry privilege (D-18) ═══
   await recorder.capture({
     meta: {
       id: "v2-admin-set-adapter-registry",
@@ -181,14 +168,14 @@ async function main() {
       dependsOn: ["v2-admin-set-adapter-registry"] }
   );
 
-  // ═══ 3. Privilege-derived shields ═══
+  // ═══ 2. Privilege-derived shields ═══
   {
     const req = makeShieldRequest("v2-shield-privileged-adapter", erc20Token(book.USDC), 20n * ONE_USDC);
     await recorder.capture({
       meta: {
         id: "v2-shield-privileged-adapter",
         category: "shield",
-        description: "CAROL (authorized in the registry) shields 20 USDC with the fee module wired (50 bps base take): fee = 0, full value committed (D-18 registry-derived exemption).",
+        description: "CAROL (authorized in the registry) shields 20 USDC with the flat 50 bps shield fee set: fee = 0, full value committed (D-18 registry-derived exemption).",
         specRefs: ["§7.1", "§7.3"],
         dependsOn: ["v2-admin-set-adapter-registry"],
         setup: FUNDING_SETUP,
@@ -205,7 +192,7 @@ async function main() {
       meta: {
         id: "v2-shield-unprivileged-with-registry",
         category: "shield",
-        description: "BOB (NOT in the registry) shields 20 USDC with the registry set: the fee module's 50 bps fee is charged and sent to treasury — proves the retired privilegedShieldCallers map is inert (D-18).",
+        description: "BOB (NOT in the registry) shields 20 USDC with the registry set: the flat 50 bps shield fee is charged and sent to treasury — proves the retired privilegedShieldCallers map is inert (D-18).",
         specRefs: ["§7.1", "§7.3"],
         dependsOn: ["v2-shield-privileged-adapter"],
         setup: FUNDING_SETUP,
@@ -217,7 +204,7 @@ async function main() {
     });
   }
 
-  // ═══ 4. Token blocklist (D-18) ═══
+  // ═══ 3. Token blocklist (D-18) ═══
   await admin(
     "v2-admin-add-to-blocklist",
     "Owner blocklists the MOCK_PAUSE address (standing in for a token). Emits AddToBlocklist; blocked tokens cannot be SHIELDED but existing notes stay exitable.",
@@ -258,7 +245,7 @@ async function main() {
       postReads: [{ key: `pool.tokenBlocklist[${mockPause.address}]`, read: () => pool.tokenBlocklist(mockPause.address) }] }
   );
 
-  // ═══ 5. Deployer-gated initialize (D-18) ═══
+  // ═══ 4. Deployer-gated initialize (D-18) ═══
   {
     const freshFactory = await ethers.getContractFactory("PrivacyPool");
     // Deploy the fresh pool as a setupTx (creation tx) so replay reproduces it
@@ -290,7 +277,7 @@ async function main() {
     });
   }
 
-  // ═══ 6. Reentrancy guard (D-18) ═══
+  // ═══ 5. Reentrancy guard (D-18) ═══
   {
     await recorder.capture({
       meta: {
@@ -341,13 +328,12 @@ async function main() {
       "npm run deploy:privacy-pool:hub",
       "npm run deploy:gasless-wrapper:hub",
       "npm run deploy:yield:hub",
-      "npm run deploy:fee-module",
       "npx hardhat run scripts/contract-vectors/capture-v2.ts --network hub",
     ],
     addressBook: book,
     notes: [
       "Delta corpus for the post-drift behavior (main absorbed M0-era fixes after the v1 corpus): replay against the rewritten contracts is the post-drift equivalence gate.",
-      "Genesis deploy order is load-bearing: MockShieldPauseController, MockConfigurableFeeModule, MockAdapterRegistry, MaliciousReentrantToken, then funding/approvals (see replay-check.ts).",
+      "Genesis deploy order is load-bearing: MockShieldPauseController, MockAdapterRegistry, MaliciousReentrantToken, then funding/approvals (see replay-check.ts).",
       "Replay requires the fixturenet booted with --timestamp <generatedAt unix> (EIP-2612-free corpus, but keep the harness invariant).",
     ],
     vectors: recorder.entries,

@@ -32,7 +32,7 @@
     "pool.treeNumber": "0x0",
     "pool.nextLeafIndex": "0x2",
     "pool.merkleRoot": "0x281ca60c48f66c59afc21f4489fa7a93d01f4378330ed1ebfc5632d1ca79dd10",
-    "pool.lastEventBlock": "0x6f",
+    "pool.lastEventBlock": "0x6b",
     "usdc.balanceOf[POOL]": "0x260d360",
     "usdc.balanceOf[ALICE]": "0x2540be400",
     "usdc.balanceOf[BOB]": "0x3a699d00",
@@ -42,8 +42,8 @@
   },
   "result": {
     "status": 0,
-    "txHash": "0x1e820162e011a4af6160d00c390c5da97e1bbcace4cec846804233257cd49f20",
-    "blockNumber": 114,
+    "txHash": "0xdc3641c0a495836268f0db2018547023a380cc4fba5f1cfd1ab2ab11561cafc2",
+    "blockNumber": 110,
     "gasUsed": "0x6948",
     "returnData": null,
     "revert": {
@@ -57,7 +57,7 @@
     "pool.treeNumber": "0x0",
     "pool.nextLeafIndex": "0x2",
     "pool.merkleRoot": "0x281ca60c48f66c59afc21f4489fa7a93d01f4378330ed1ebfc5632d1ca79dd10",
-    "pool.lastEventBlock": "0x6f",
+    "pool.lastEventBlock": "0x6b",
     "usdc.balanceOf[POOL]": "0x260d360",
     "usdc.balanceOf[ALICE]": "0x2540be400",
     "usdc.balanceOf[BOB]": "0x3a699d00",
@@ -71,7 +71,6 @@
     "deployments": {
       "privacyPool": "deployments/privacy-pool-hub.json",
       "cctp": "deployments/hub-v3.json",
-      "feeModule": "deployments/fee-module-hub.json",
       "governance": "deployments/governance-hub.json"
     },
     "addressBook": {
@@ -83,12 +82,10 @@
       "POOL": "0x7a2088a1bFc9d81c55368AE168C2C02570cB814F",
       "VERIFIER_MODULE": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
       "USDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-      "FEE_MODULE": "0xb7278A61aa25c888815aFC32Ad3cC52fF24fE575",
-      "MOCK_PAUSE": "0xc351628EB244ec633d5f21fBD6621e1a683B1181",
-      "MOCK_FEE_MODULE": "0xFD471836031dc5108809D173A067e8486B9047A3",
-      "MOCK_ADAPTER_REGISTRY": "0xcbEAF3BDe82155F56486Fb5a1072cb8baAf547cc",
-      "MALICIOUS_TOKEN": "0x1429859428C0aBc9C2C47C8Ee9FBaf82cFA0F20f"
+      "MOCK_PAUSE": "0x5f3f1dBD7B74C6B46e8c44f98792A1dAf8d69154",
+      "MOCK_ADAPTER_REGISTRY": "0xb7278A61aa25c888815aFC32Ad3cC52fF24fE575",
+      "MALICIOUS_TOKEN": "0xCD8a1C3ba11CF5ECfa6267617243239504a98d90"
     }
   },
-  "capturedAt": "2026-12-21T17:59:48.507Z"
+  "capturedAt": "2026-12-21T21:31:41.790Z"
 }

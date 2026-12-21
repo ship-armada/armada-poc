@@ -1,4 +1,4 @@
 {
-  "filter_paths": "contracts/test/,contracts/aave-mock/,contracts/cctp/",
+  "filter_paths": "contracts/test/,contracts/cctp/",
   "exclude_informational": true
 }

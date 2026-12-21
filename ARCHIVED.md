@@ -46,3 +46,18 @@ Shielded protocol-fee notes and per-shield integrator fees replace the fee modul
 | Golden vectors | `v2-admin-set-shield-fee-fee-module-active-revert` and the `MockConfigurableFeeModule` genesis mock of the v2 corpus |
 
 The armada-2 governor still classifies the fee-module setter selectors; it is a deployed contract.
+
+## Yield vault and adapters (#682)
+
+Yield is out of the launch product (Nitro takes this role later). No shield is fee-exempt.
+
+| Area | Archived |
+|---|---|
+| Contracts | `contracts/yield/` (`ArmadaYieldVault`, `ArmadaYieldAdapter`, `YieldAdaptParams`), `contracts/aave-mock/MockAaveSpoke.sol`, `contracts/fees/IArmadaFeeModule.sol`, `contracts/governance/MockAdapterRegistry.sol` |
+| Pool surface | `setAdapterRegistry`, `AdapterRegistrySet`, the `adapterRegistry` slot, the fee-exempt shield path for registry-authorized callers (#370) |
+| Scripts | `scripts/deploy_yield.ts`, `scripts/deploy_aave_mock.ts`, the yield-adapter step of `link_privacy_pool.ts`, the yield step of `scripts/capture/e2e-armada-circuits.ts` |
+| Tests | `test/yield_integration.ts`, `test/shielded_yield_integration.ts`; Foundry `Yield*` suites and `AdapterRegistryEnforcement`; the yield handlers of `PrivacyPoolSolvencyInvariant` |
+| Golden vectors | the 4 adapter-registry vectors of the v2 corpus and the `MockAdapterRegistry` genesis mock |
+
+`AdapterRegistry.sol` stays: armada-2 deployed it. The inert `privilegedShieldCallers` slot is
+removed in #699. `lib/sdk/yield.ts` and the POC relayer's yield routes remain until #648 retires them.

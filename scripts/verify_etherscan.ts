@@ -1,5 +1,5 @@
 // ABOUTME: Verifies deployed contracts (Sepolia or mainnet) on Etherscan using deployment manifests.
-// ABOUTME: Hub only — verifies governance + crowdfund + privacy pool + yield + aave (the pool is single-chain).
+// ABOUTME: Hub only — verifies governance + crowdfund + privacy pool (the pool is single-chain).
 
 /**
  * Verify Contracts on Etherscan
@@ -35,9 +35,6 @@ import {
   getGovernanceDeploymentFile,
   getCrowdfundDeploymentFile,
   getPrivacyPoolDeploymentFile,
-  getYieldDeploymentFile,
-  getAaveMockDeploymentFile,
-  getCCTPDeploymentFile,
 } from "../config/networks";
 import { loadDeployment } from "./deploy-utils";
 import { assertRevenueLockSchedule, type RevenueLockConstructorArgs } from "./revenue-reserve";
@@ -286,55 +283,18 @@ export function privacyPoolVerifyTasks(pool: any): VerifyTask[] {
 }
 
 /**
- * Build privacy-pool + yield + aave tasks for the hub.
+ * Build privacy-pool tasks for the hub.
  * Modules linked to Poseidon libraries (Merkle/Shield/Transact) are skipped because the
  * library addresses aren't recorded in any manifest; the user-meaningful surface is the
  * PrivacyPool router which IS verified.
  */
 async function buildHubProtocolTasks(): Promise<VerifyTask[]> {
   const pool = loadDeployment(getPrivacyPoolDeploymentFile("hub"));
-  const yieldD = loadDeployment(getYieldDeploymentFile());
-  const aave = loadDeployment(getAaveMockDeploymentFile("hub"));
-  const gov = loadDeployment(getGovernanceDeploymentFile());
-  const cctp = loadDeployment(getCCTPDeploymentFile("hub"));
 
   const tasks: VerifyTask[] = [];
 
   if (pool?.contracts) {
     tasks.push(...privacyPoolVerifyTasks(pool));
-  }
-
-  if (yieldD?.contracts && aave?.contracts && gov?.contracts && cctp?.contracts) {
-    const yc = yieldD.contracts;
-    const cfg = yieldD.config;
-    tasks.push(
-      // ArmadaYieldVault(mockAaveSpoke, reserveId, treasury, name, symbol)
-      {
-        name: "ArmadaYieldVault",
-        address: yc.armadaYieldVault,
-        constructorArguments: [
-          aave.contracts.mockAaveSpoke,
-          cfg.reserveId,
-          gov.contracts.treasury,
-          "Armada Yield USDC",
-          "ayUSDC",
-        ],
-      },
-      // ArmadaYieldAdapter(usdc, vault, adapterRegistry)
-      {
-        name: "ArmadaYieldAdapter",
-        address: yc.armadaYieldAdapter,
-        constructorArguments: [
-          cctp.contracts.usdc,
-          yc.armadaYieldVault,
-          gov.contracts.adapterRegistry,
-        ],
-      },
-    );
-  }
-
-  if (aave?.contracts) {
-    tasks.push({ name: "MockAaveSpoke", address: aave.contracts.mockAaveSpoke, constructorArguments: [] });
   }
 
   return tasks;

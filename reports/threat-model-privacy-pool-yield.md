@@ -6,7 +6,9 @@
 
 > **Scope note: the pool is single-chain (#681).** `PrivacyPoolClient`, `CCTPHookRouter`, `GaslessShieldWrapperClient`, `atomicCrossChainUnshield` and the CCTP message handlers are not part of the current contracts. The cross-chain (CCTP) threats in this model apply to the archived design at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`): the Unshield and Cross-Chain table (except XC-13 and XC-14, and the local unshield-to-pool guard in XC-02, which apply to `transact`), the client cases of SH-08 and SH-09, SH-11, AD-02, AD-03, AD-07, TA-01, TA-02, the `PrivacyPoolClient + CCTPHookRouter` coverage row, gap 3, the CCTP half of gap 8, and the remaining cross-chain clauses (e.g. in TA-05, TA-07, TA-09).
 >
-> **The pool has no fee module (#683).** `ArmadaFeeModule` is not part of the current contracts, and the pool charges only its flat shield fee (§7.3 of the pool spec); its `integrator` argument is unused. The fee-module threats apply to the archived design at the same tag (see `ARCHIVED.md`): the Fee Module table, AD-05, the `ArmadaFeeModule` architecture bullet, Roles row and coverage row, gaps 5 and 6, and the remaining fee-module clauses (e.g. in AD-08). The vault still has an optional fee-module pointer, which no deploy sets; YD-09, YD-12 and YD-13 concern that pointer. The rest of the model describes the current single-chain pool.
+> **The pool has no fee module (#683).** `ArmadaFeeModule` is not part of the current contracts, and the pool charges only its flat shield fee (§7.3 of the pool spec); its `integrator` argument is unused. The fee-module threats apply to the archived design at the same tag (see `ARCHIVED.md`): the Fee Module table, AD-05, the `ArmadaFeeModule` architecture bullet, Roles row and coverage row, gaps 5 and 6, and the remaining fee-module clauses (e.g. in AD-08). YD-09, YD-12 and YD-13 concern the archived vault's optional fee-module pointer.
+>
+> **The pool has no yield integration (#682).** `ArmadaYieldVault`, `ArmadaYieldAdapter`, `YieldAdaptParams`, `MockAaveSpoke` and the pool's `adapterRegistry` pointer are not part of the current contracts, and no shield is fee-exempt: every shield pays the flat shield fee. The yield, adapter and registry-privilege threats apply to the archived design at the same tag (see `ARCHIVED.md`): the Yield table, SH-06, AD-06, TA-03, the `ArmadaYieldAdapter` and `ArmadaYieldVault` architecture bullets, the Vault / adapter Roles row and coverage rows, gaps 7, 11, 12 and 13, the Aave half of gap 8, and the remaining yield clauses (e.g. in SH-05, AD-08, AD-09, TA-09, gap 2 and gap 14). The rest of the model describes the current single-chain pool.
 
 Off-chain components (relayers, `@armada/sdk`, armada-interface, Circle CCTP, Aave, the circuits and their trusted setup, governance) appear only as trust assumptions (§ Trust Assumptions). The Launch 1 governance and crowdfund contracts are covered by `threat-model-governance-crowdfund.md`.
 
@@ -17,7 +19,7 @@ References name the contract and function, or the revert string, rather than lin
 ## Architecture Summary
 
 - **PrivacyPool (hub):** non-upgradeable router. Delegatecalls four modules that are assigned once in `initialize()` (deployer-only) and have no setter (module immutability, #79). All state lives in `PrivacyPoolStorage` (append-only within a deployment, `__gap`). `shield` and `transact` are `nonReentrant`. Groth16 verification runs in the router's `verify` (D-17); there is no verification bypass (D-26).
-- **ShieldModule:** `shield` (balance-delta-checked pull). Charges non-privileged callers the flat shield fee (≤ 10%), paid to the treasury; privileged callers pay nothing.
+- **ShieldModule:** `shield` (balance-delta-checked pull). Charges every shield the flat shield fee (≤ 10%), paid to the treasury; no caller is fee-exempt.
 - **TransactModule:** `transact` (private transfers + unshield).
 - **MerkleModule:** depth-16 Poseidon incremental Merkle tree with rollover; `rootHistory` keeps every root.
 - **VerifierModule:** owner-set verifying keys per (nullifiers, commitments) shape.
@@ -27,16 +29,16 @@ References name the contract and function, or the revert string, rather than lin
 - **ArmadaYieldAdapter:** `lendAndShield` / `redeemAndShield`; a fee-exempt shield caller through the adapter registry. Outputs are bound to the proof via `YieldAdaptParams`.
 - **ArmadaYieldVault:** intentionally non-standard ERC-4626 over an Aave V4 spoke (mocked locally by `MockAaveSpoke`). Shares are ayUSDC. Locks `LOCKED_SHARES` on first deposit (#365). Protocol yield fee measured from lifetime flows with a high-water mark.
 - **ArmadaFeeModule:** UUPS proxy. Shield fee = Armada take (base rate, volume tiers, custom terms) + integrator fee; yield fee rate; records USDC fees as revenue.
-- **Supplied by governance:** `AdapterRegistry` and `ShieldPauseController` are Launch 1 contracts that are being replaced (#381 §3).
+- **Supplied by governance:** `ShieldPauseController` is a Launch 1 contract that is being replaced (#381 §3). The pool reads no adapter registry.
 
 ## Roles and Powers
 
 | Role | Holder today | Powers |
 |------|--------------|--------|
-| Pool owner | Deployer EOA on every network, until the governance handover (#381 §3) | Verifying keys; shield-pause controller; blocklist; flat shield fee (≤10%); adapter registry (set once); two-step ownership transfer |
+| Pool owner | Deployer EOA on every network, until the governance handover (#381 §3) | Verifying keys; shield-pause controller; blocklist; flat shield fee (≤10%); two-step ownership transfer |
 | Fee module owner | Deployer locally; Launch 1 timelock on non-local deploys | Rates within caps; `privacyPool` / `yieldVault` pointers; UUPS upgrade |
 | Vault / adapter owner | Deployer EOA on every network (#381 §3) | Vault: local yield fee (1–50%, only with no fee module), fee module pointer. Adapter: `privacyPool` pointer, `rescueTokens` |
-| Governance | Launch 1 timelock (being replaced) | Adapter registry contents; shield pause and wind-down |
+| Governance | Launch 1 timelock (being replaced) | Shield pause and wind-down |
 | Relayers | Anyone | No on-chain privilege: gasless submission is permissionless |
 
 ---
@@ -164,7 +166,7 @@ None of these setters has a timelock. Each is safe only while the owner is trust
 | TA-05 | **Relayers** (POC `relayer/`, production ship-armada/armada-relayer v2) | Liveness, honest fee quotes, not logging | Can censor, delay, see the submitter's IP, choose timing, alter the unbound `uniqueNonce`. Can't change recipients, amounts or fee notes | Permissionless delivery and resubmission; v2 allowlists and fee verification | Accepted |
 | TA-06 | **`@armada/sdk`** | Byte-exact note, npk and ciphertext derivation; bound-params hash; adaptParams encoders | Hash mismatch fails closed; a wrong npk or ciphertext makes notes unspendable (permanent loss) | Golden vectors shared with the contracts; SDK prove-and-verify tests | Accepted |
 | TA-07 | **armada-interface** | Building correct requests; showing correct fees; not leaking keys | Mis-built notes are unspendable; misleading fee display | Contract-side validation (SH-02, D-25); proof binding | Accepted. Delivery status relies on a POC-only endpoint (armada-interface#122) |
-| TA-08 | **Governance (new system TBD)** | Holding the AD-* powers; adapter registry; shield pause and wind-down | Every AD-* worst case | Set-once registry; immutable modules; two-step pool ownership | **Open (#381 §3)** |
+| TA-08 | **Governance (new system TBD)** | Holding the AD-* powers; shield pause and wind-down | Every AD-* worst case | Immutable modules; two-step pool ownership | **Open (#381 §3)** |
 | TA-09 | **USDC issuer** (blacklist / pause) | Not freezing the pool, client, treasury, vault or recipients | Pool blacklisted: all USDC flows revert. Treasury blacklisted: fee-paying shields and vault settles revert. Integrator or unshield recipient blacklisted: those cross-chain messages become undeliverable | Treasury case recoverable for shields by setting a 0 flat fee; others not | Accepted; undeliverable cases in #607 |
 
 ---

@@ -25,7 +25,7 @@ We ask that you do not publicly disclose the vulnerability until we have had a r
 
 ### In Scope
 
-- Smart contracts in `contracts/` (excluding `contracts/test/`, `contracts/aave-mock/`, `contracts/cctp/`)
+- Smart contracts in `contracts/` (excluding `contracts/test/`, `contracts/cctp/`)
 - Deployment scripts in `scripts/`
 - Relayer service in `relayer/`
 
@@ -64,7 +64,6 @@ An irreversible protocol shutdown mechanism. Three triggers: an Extended governa
 - Disables all new proposals — governance ends permanently
 - Pool enters **withdraw-only mode** — only unshields permitted
 - No post-wind-down SC emergency pause (the SC pause duration is zero)
-- Yield vault continues operating for withdrawals
 
 ## Incident Response Outline
 

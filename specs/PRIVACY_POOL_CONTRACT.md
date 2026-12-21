@@ -24,7 +24,7 @@
 | `VerifierModule` | SNARK verification-key registry and proof verification logic | No |
 | `PrivacyPoolStorage` | Abstract base contract defining the **shared storage layout**; inherited by the router **and every module** so `delegatecall` reads/writes the router's slots correctly | Layout only |
 
-Out of scope for this document: the governance contracts. Their *interfaces* as consumed by this system are specified in §10. The fee-module design is archived at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`).
+Out of scope for this document: the governance contracts. Their *interfaces* as consumed by this system are specified in §10. The fee-module and yield designs (including the fee-exempt shield path for registry-authorized yield adapters) are archived at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`).
 
 ### 1.2 Dispatch model
 
@@ -101,7 +101,7 @@ The verifying key is selected by the pair `(N, M)` (§9). The circuit shapes in 
 
 ### 2.4 Fee formulas
 
-- **Flat shield fee (inclusive)** — used when the caller is not privileged and `shieldFee > 0`:
+- **Flat shield fee (inclusive)** — charged on every shield when `shieldFee > 0`; no caller is fee-exempt:
   ```
   fee  = (amount * shieldFee) / 10000        // integer floor division
   base = amount - fee
@@ -220,11 +220,10 @@ Defined in `PrivacyPoolStorage` and inherited identically by the router and all 
 | 53 | 20 | 1 | `initialized` | `bool` | public |
 | 54 | 0 | 20 | `shieldPauseContract` | `address` | public |
 | 55 | 0 | 32 | `_reentrancyStatus` | `uint256` (0 = not entered) | internal (added post-drift, D-18) |
-| 56 | 0 | 20 | `adapterRegistry` | `address` (timelock-governed privilege source) | public (added post-drift, D-18) |
-| 57 | 0 | 20 | `pendingOwner` | `address` (proposed owner, `address(0)` if none) | public (added D-23, #349) |
-| 58–99 | — | — | `__gap` | `uint256[42]` | private (reserved) |
+| 56 | 0 | 20 | `pendingOwner` | `address` (proposed owner, `address(0)` if none) | public (added D-23, #349) |
+| 57–98 | — | — | `__gap` | `uint256[42]` | private (reserved) |
 
-Slot 8 (`privilegedShieldCallers`) is **retired but kept in this layout**: shield-fee exemption is now derived from `adapterRegistry` (slot 56), and the legacy mapping is always the zero default. Removing it and the other inert slots (`unshieldFee`, `testingMode`) is tracked in #699.
+Slot 8 (`privilegedShieldCallers`) is **retired but kept in this layout**: no shield is fee-exempt, the mapping is never read or written, and it is always the zero default. Removing it and the other inert slots (`unshieldFee`, `testingMode`) is tracked in #699.
 
 Rules for future changes within a deployment: append new variables immediately before `__gap` and shrink `__gap` accordingly; never reorder, remove, or change the type of an existing variable. Any other layout change needs a fresh deployment of the router and every module, since they share these slots.
 
@@ -271,8 +270,7 @@ All revert with `"PrivacyPool: Only owner"` unless `msg.sender == owner`.
 | Function | Selector | Extra checks / effects | Event |
 |---|---|---|---|
 | `setVerificationKey(uint256 n, uint256 m, VerifyingKey calldata key)` | `0x2ec0f359` | `delegatecall` → `VerifierModule.setVerificationKey` (§9.1; owner re-checked inside the module) | `VerifyingKeySet` (from module) |
-| `setShieldFee(uint120 feeBps)` | `0x47338389` | `require(feeBps <= MAX_SHIELD_FEE_BPS (1000 = 10%), "PrivacyPool: Fee too high")`; sets `shieldFee`, the flat fee charged on every non-privileged shield (§7.3) | `ShieldFeeSet(feeBps)` (D-28) |
-| `setAdapterRegistry(address)` | `0x5b34b823` | set-once: `require(adapterRegistry == address(0))` + non-zero arg (D-18) | `AdapterRegistrySet(addr)` |
+| `setShieldFee(uint120 feeBps)` | `0x47338389` | `require(feeBps <= MAX_SHIELD_FEE_BPS (1000 = 10%), "PrivacyPool: Fee too high")`; sets `shieldFee`, the flat fee charged on every shield (§7.3) | `ShieldFeeSet(feeBps)` (D-28) |
 | `addToBlocklist(address[])` | `0xf71a55f8` | sets `tokenBlocklist[t] = true`, skips already-blocked; reverts `"PrivacyPool: cannot block USDC"` on the core asset (so the owner's blocklist power can never stop USDC deposits, #369) | `AddToBlocklist(token)` per newly blocked token |
 | `removeFromBlocklist(address[])` | `0xab63e69c` | clears `tokenBlocklist[t]` | `RemoveFromBlocklist(token)` per newly unblocked token |
 | `setShieldPauseContract(address)` | `0x6960c7da` | sets `shieldPauseContract` (note: declared on the contract but absent from the router interface) | `ShieldPauseContractSet(addr)` |
@@ -369,12 +367,13 @@ Module-private constant `BASIS_POINTS = 10000`. All externals are `onlyDelegatec
 
 ### 7.3 `_transferTokenIn(preimage)` (shield token pull)
 
-`require(tokenType == ERC20, "ShieldModule: Only ERC20 supported")` — first check. Then one of two branches:
+`require(tokenType == ERC20, "ShieldModule: Only ERC20 supported")` — first check. Then a single fee path, the same for every caller:
 
 | Branch | Condition | Token movements (all from `msg.sender` unless noted) | Commitment value |
 |---|---|---|---|
-| Privileged | `_isPrivilegedShieldCaller(msg.sender)` — post-drift (D-18): derived from the timelock-governed `adapterRegistry` (`authorizedAdapters(c) || withdrawOnlyAdapters(c)`); when the registry is unset, no caller is privileged. The owner-set `privilegedShieldCallers` map is retired (inert slot). | pull full `value` to pool; `fee = 0` | `value` |
-| Flat fee | otherwise | `(base, fee) = _getFee(value, inclusive=true, shieldFee)`; pull `base` to pool; pull `fee` → `treasury` (if `> 0` and `treasury != 0`) | `base` |
+| Flat fee | every shield | `(base, fee) = _getFee(value, inclusive=true, shieldFee)`; pull `base` to pool; pull `fee` → `treasury` (if `> 0` and `treasury != 0`) | `base` |
+
+No caller is fee-exempt. The owner-set `privilegedShieldCallers` map is an inert slot (§4). The fee-exempt path for registry-authorized yield adapters is archived (see `ARCHIVED.md`).
 
 Every pull of the pool's own balance is balance-delta checked: `balanceAfter - balanceBefore == expected`, else revert `"ShieldModule: Transfer failed"` (rejects fee-on-transfer/rebasing tokens). The fee pull to the treasury is **not** delta-checked. All ERC20 movements use SafeERC20. `base` is narrowed to `uint120` via explicit cast (the upstream subtraction is checked arithmetic).
 
@@ -483,7 +482,6 @@ For each nullifier `n`: `require(!nullifiers[boundParams.treeNumber][n], "Transa
 | `Unshield(address to, TokenData token, uint256 amount, uint256 fee)` | `0xd93cf895c7d5b2cd7dc7a098b678b3089f37d91f48d9b83a0800a91cbdf05284` | §8.5 (`fee` always 0) |
 | `Nullified(uint16 treeNumber, bytes32[] nullifier)` | `0x781745c57906dc2f175fec80a9c691744c91c48a34a83672c41c2604774eb11f` | §8.4 — even for empty nullifier arrays |
 | `ShieldPauseContractSet(address indexed)` | `0xd944792a6be77df7bcf2b336a0c0af6fb2e715460c8f79e90264f4966fbc74c6` | §5.4 |
-| `AdapterRegistrySet(address indexed)` | `0xa171d8fb18a12bf1de13705d955959f7d7581ae025e856e8bfa2c80febbdca32` | §5.4 (D-18) |
 | `ShieldFeeSet(uint120 feeBps)` | `0x6cee15266afce2d541339ee91ba942dce0986a356d0bbfb2d8eb2195ba9188db` | §5.4 (D-28) |
 | `VerifyingKeySet(uint256 nullifiers, uint256 commitments, VerifyingKey key)` | `0x3d09e10d1c966d01c4a2c14d0ac9af253486aa5e99b6cffe9019c4d43eb1fb23` | §9.1 |
 | `AddToBlocklist(address indexed token)` | `0x46742f555939247f80b50a8ca895a561933c48bc9a06ccb0c812e97ac723d33f` | §5.4 (post-drift, D-18) |

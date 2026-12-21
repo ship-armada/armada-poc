@@ -13,6 +13,12 @@ Claimable Shielded Payments brief, neither of which will necessarily be availabl
 > `pre-launch-scope-cut` (see `ARCHIVED.md`), so the SDK items that target them (the
 > `encodeCctpBinding` encoder and cross-chain shield variant in §4.6, the CCTP liveness check in
 > §4.7, the cross-chain lifecycle in §7) have no counterpart in the current contracts.
+>
+> The yield contracts (`ArmadaYieldVault`, `ArmadaYieldAdapter` with `lendAndShield` /
+> `redeemAndShield`, `YieldAdaptParams`) are archived at the same tag (#682); yield is a
+> post-launch, Nitro-era concern. The SDK's yield items (the yield adaptParams encoders and
+> wrapper calldata builders in §4.6, `wrappers.yieldAdapter` in `PoolConfig`) likewise have no
+> counterpart in the current contracts.
 
 ### Implementation readiness
 

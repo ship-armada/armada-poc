@@ -138,7 +138,7 @@ jobs:
       - run: npm run test:all
 
   # End-to-end with real Armada proofs and testing mode OFF (#604). Deploys the full local stack on
-  # Anvil, then shields, privately transfers, unshields and runs a yield lend/redeem, each proved
+  # Anvil, then shields, privately transfers and unshields, each proved
   # with the pinned circuits and verified on-chain. Fresh proofs every run, so SDK, circuit and
   # contract drift all fail here.
   real-proof-e2e:
@@ -213,11 +213,9 @@ jobs:
           source config/local.env
           npm run compile
           npm run deploy:cctp:hub
-          npm run deploy:aave:hub
           npm run deploy:governance
           npm run deploy:privacy-pool:hub
           npm run deploy:gasless-wrapper:hub
-          npm run deploy:yield:hub
       - name: Replay v2 corpus
         if: matrix.mode == 'all'
         run: |
@@ -228,7 +226,7 @@ jobs:
         if: matrix.mode == 'single'
         run: |
           source config/local.env
-          REPLAY_FIXTURES_DIR=test-foundry/fixtures/contract-vectors-v2 REPLAY_GENESIS=1 REPLAY_IDS=v2-admin-set-adapter-registry \
+          REPLAY_FIXTURES_DIR=test-foundry/fixtures/contract-vectors-v2 REPLAY_GENESIS=1 REPLAY_IDS=v2-shield-flat-fee \
             npx hardhat run scripts/contract-vectors/replay-check.ts --network hub | tee replay.log
           grep -q "replay-check: 1/1 matched" replay.log
 

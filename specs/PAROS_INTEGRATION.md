@@ -29,7 +29,7 @@ nothing).
 | §5 Movement API | Ready |
 | §6 Reporting package | Ready |
 | §7 Privacy policy engine | Ready (integrator-layer; presets enumerated) |
-| §8 Yield wedge | Demo-scoped only — production gaps listed |
+| §8 Yield wedge | Archived design — yield is post-launch (§1.4) |
 | §9 Threshold signing | Roadmap, not v1 |
 | §10 Open questions | Ready |
 | §11 Workstreams & sequencing | Ready |
@@ -66,7 +66,7 @@ customers change behaviour) is not proven. Treat the pilot (§11.3) as the deman
 3. **Protected payroll/vendor distributions** — the commercial wedge. Recurring,
    schedule-tolerant, exactly the pool's comfort zone.
 4. **Protected Aave-USDC yield** — the differentiator, scoped to **Aave-USDC only** and
-   currently **demo-real, production-incomplete** (§8).
+   **not in the launch product** (§1.4, §8).
 5. **Source-protected non-Aave deploys** (Morpho/Pendle/T-bills/…) — hides origin and account
    linkage; the destination action stays public. Never claim destination privacy for these.
 
@@ -80,6 +80,14 @@ hub-and-spoke cross-chain layer is archived at git tag `pre-launch-scope-cut` (s
 balances, that needs a cross-chain layer this spec never scopes; flag it explicitly as new scope
 (the SDK's ops journal design covers the client-side machinery, but both the contracts and the
 integration design would be net-new).
+
+### 1.4 Scope note: yield is post-launch
+
+The yield contracts this spec's yield wedge builds on (`ArmadaYieldVault`, `ArmadaYieldAdapter`,
+`YieldAdaptParams`, `MockAaveSpoke`) are archived at the same tag (see `ARCHIVED.md`), and the
+pool grants adapters no fee exemption. Yield is a post-launch, Nitro-era concern. §8, wedge 4,
+WS-F and the yield parts of WS-G and §11.3 describe the archived design; treat any yield claim
+as new scope.
 
 ---
 
@@ -294,7 +302,10 @@ guarantees, and partner-facing text must not present them as such.
 
 ## 8. Yield wedge — honesty constraints
 
-Current repo state (verify at implementation time):
+> The contracts below are archived (§1.4, `ARCHIVED.md`). The bullets describe the archived
+> design at tag `pre-launch-scope-cut`, not the current repo.
+
+Repo state at the archive tag (verify at implementation time):
 
 - The in-pool form genuinely matches the pitch: `ArmadaYieldVault` (deliberately non-standard
   ERC-4626 — do not "fix") aggregates idle USDC into a single pooled Aave position; two-token
@@ -362,8 +373,8 @@ non-Aave private venue support, cross-chain protected balances (§1.3).
 | C | Movement API (§5) | Greenfield veneer over SDK plan/prove; needs Phase 2 |
 | D | Signer service + Salt gate (§4) | Greenfield against frozen `SpendSigner` interface; `ecrecover` gate buildable **now** as a pure function (no Salt, no SDK dependency) |
 | E | Privacy policy engine (§7) | Greenfield, Paros layer |
-| F | Aave-USDC yield readiness (§8) | Partially built; production gaps are protocol work outside this spec |
-| G | Source-protected deploys (adapter substrate + review-step privacy summary) | Adapter substrate live (`AdapterRegistry`, `ArmadaYieldAdapter` pattern); policy/UX net-new |
+| F | Aave-USDC yield readiness (§8) | Archived (§1.4); post-launch protocol work outside this spec |
+| G | Source-protected deploys (adapter substrate + review-step privacy summary) | `AdapterRegistry` deployed (read by no current contract); the `ArmadaYieldAdapter` pattern is archived (§1.4); policy/UX net-new |
 | H | Reporting package (§6) | View-only + disclosure bundles (SDK Phase 2/3); transcript from WS-D |
 
 ### 11.2 Early spikes (before/parallel to SDK Phase 2)
@@ -392,7 +403,7 @@ through it (open question 8).
   compatibility. The signing/verification scheme is stock-compatible
   (`hashBoundParams` = keccak-mod-field on-chain is **stock**, not a divergence); keep it that
   way. Do not "improve" bound-params hashing.
-- `ArmadaYieldVault` deliberately deviates from ERC-4626 — do not conform it.
+- `ArmadaYieldVault` (archived, §1.4) deliberately deviates from ERC-4626 — if it is restored, do not conform it.
 - Frozen Launch-1 interfaces (`IShieldPauseController`, `IFeeCollector`) are external ABI.
 - Never deploy the test-only `PrivacyPoolProofBypass`; deployed pools always verify proofs (#633).
 - Check "free once shielded" claims against the live fee model (broadcaster fee + shield fee +

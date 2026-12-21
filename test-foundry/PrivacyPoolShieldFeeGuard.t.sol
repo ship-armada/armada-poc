@@ -79,6 +79,17 @@ contract PrivacyPoolShieldFeeGuardTest is Test, PoseidonLinker {
         assertFalse(okGet, "feeModule()");
     }
 
+    /// @notice WHY: every shield pays the same fee. A fee-exempt caller list (the yield adapter's
+    ///         registry) would let whoever controls that list shield for free, so the pool must
+    ///         expose no registry pointer or setter. (The inert `privilegedShieldCallers` slot is
+    ///         never read; its removal is tracked in #699.)
+    function test_noFeeExemptCallerSurface() public {
+        (bool okSet,) = address(pool).call(abi.encodeWithSignature("setAdapterRegistry(address)", address(0xADA)));
+        assertFalse(okSet, "setAdapterRegistry");
+        (bool okGet,) = address(pool).call(abi.encodeWithSignature("adapterRegistry()"));
+        assertFalse(okGet, "adapterRegistry()");
+    }
+
     /// @notice WHY: shields pay the flat fee to the treasury and the note carries the rest.
     function test_shieldPaysFlatFeeToTreasury() public {
         pool.setShieldFee(30);

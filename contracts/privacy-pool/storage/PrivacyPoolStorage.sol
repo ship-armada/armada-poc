@@ -44,7 +44,7 @@ abstract contract PrivacyPoolStorage {
     ///      custody (Shield/Transact) or proof/tree logic (Verifier/Merkle); a swappable module
     ///      would let the owner redirect funds or accept forged proofs, reintroducing the trust
     ///      assumption rejected in issue #55. Mutable configuration lives in the setters on
-    ///      PrivacyPool (fees, adapter registry (set-once), pause controller). NOTE: the VerifierModule contract is immutable, but its verification KEYS
+    ///      PrivacyPool (fees, pause controller). NOTE: the VerifierModule contract is immutable, but its verification KEYS
     ///      remain owner-settable via setVerificationKey (needed for circuit/key upgrades) — that
     ///      key-custody risk depends on who owns the pool: #349 added a two-step ownership transfer,
     ///      and handing ownership to governance is tracked in #381. See .claude/ARCHITECTURE_NOTES.md.
@@ -76,7 +76,7 @@ abstract contract PrivacyPoolStorage {
     address payable public treasury;
 
     /// @notice Flat shield fee in basis points (100 = 1%), default 0
-    /// @dev Charged on every shield except a privileged caller's (ShieldModule._transferTokenIn).
+    /// @dev Charged on every shield (ShieldModule._transferTokenIn).
     uint120 public shieldFee;
 
     /// @notice DEPRECATED — unshield is free per spec.
@@ -87,10 +87,9 @@ abstract contract PrivacyPoolStorage {
     /// @notice NFT fee in basis points, default 0 for POC (required for SDK compatibility)
     uint120 public nftFee;
 
-    /// @notice DEPRECATED — owner-set fee-exempt shield privilege. Superseded by the timelock-governed
-    ///         `adapterRegistry` (issue #370): ShieldModule now derives shield-fee exemption from the
-    ///         registry, not this map. Inert slot, kept in this layout (removal tracked in #699); no
-    ///         longer read or written. Always the zero default.
+    /// @notice DEPRECATED — owner-set fee-exempt shield privilege. No shield is fee-exempt. Inert
+    ///         slot, kept in this layout (removal tracked in #699); never read or written. Always the
+    ///         zero default.
     mapping(address => bool) public privilegedShieldCallers;
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -178,15 +177,6 @@ abstract contract PrivacyPoolStorage {
     ///      value lives in shared pool storage (per the "all pool state in PrivacyPoolStorage" rule).
     ///      Used by PrivacyPool's nonReentrant modifier on shield / transact.
     uint256 internal _reentrancyStatus;
-
-    /// @notice Governance adapter registry (timelock-owned) that authoritatively determines which
-    ///         callers are fee-exempt trusted yield adapters (issue #370).
-    /// @dev Read by ShieldModule to gate shield-fee exemption (authorized OR withdraw-only). When
-    ///      address(0), no caller is privileged — the safe default. Set once via
-    ///      PrivacyPool.setAdapterRegistry (immutable after the first non-zero set), so once configured
-    ///      the owner has no path to grant shield privilege. Replaces the retired owner-set
-    ///      privilegedShieldCallers flag.
-    address public adapterRegistry;
 
     /// @notice Owner proposed by `transferOwnership`, pending its `acceptOwnership` (issue #349).
     /// @dev address(0) when no transfer is pending. Ownership moves only when this address accepts,

@@ -8,10 +8,9 @@
  *   Phase 1: CCTP config (hub only; records Circle's USDC address)
  *   Phase 2: Governance + Crowdfund (hub only)
  *   Phase 3: Privacy Pool (hub only) — must follow Phase 2 (needs treasury address from governance)
- *   Phase 4: Mock Aave + Yield (hub only) — must follow Phase 2 (needs adapter registry from governance)
- *   Phase 5: Hub pool linking — needs deployer to still own the YieldAdapter (setPrivacyPool)
- *   Phase 6: Gasless shield wrapper (hub only) — must follow Phase 3 (needs the privacy-pool
- *            address). Independent of phases 4–5.
+ *   Phase 4: Hub pool linking (shield-pause controller) — must follow Phases 2 and 3
+ *   Phase 5: Gasless shield wrapper (hub only) — must follow Phase 3 (needs the privacy-pool
+ *            address).
  *
  * Prerequisites:
  *   - source config/sepolia.env
@@ -22,7 +21,7 @@
  *   npx ts-node scripts/deploy_sepolia.ts [--phase N]
  *
  * Options:
- *   --phase N     Run only phase N (1-6)
+ *   --phase N     Run only phase N (1-5)
  */
 
 import { execSync } from "child_process";
@@ -115,29 +114,10 @@ async function main() {
     );
   }
 
-  // ========== Phase 4: Yield Infrastructure (deploy only — no ownership transfer) ==========
-  // Must follow Phase 2: deploy_yield.ts requires the governance manifest
-  // (needs AdapterRegistry address from governance deployment).
+  // ========== Phase 4: Hub Pool Linking ==========
   if (shouldRun(4)) {
     console.log("\n" + "#".repeat(60));
-    console.log("  PHASE 4: Yield Infrastructure (Hub Only)");
-    console.log("#".repeat(60));
-
-    run(
-      "npx hardhat run scripts/deploy_aave_mock.ts --network sepoliaHub",
-      "Deploying Mock Aave Spoke"
-    );
-    run(
-      "npx hardhat run scripts/deploy_yield.ts --network sepoliaHub",
-      "Deploying Yield Contracts"
-    );
-  }
-
-  // ========== Phase 5: Hub Pool Linking ==========
-  // Calls adapter.setPrivacyPool() — requires deployer to still own the adapter.
-  if (shouldRun(5)) {
-    console.log("\n" + "#".repeat(60));
-    console.log("  PHASE 5: Hub Pool Linking");
+    console.log("  PHASE 4: Hub Pool Linking");
     console.log("#".repeat(60));
 
     run(
@@ -146,12 +126,12 @@ async function main() {
     );
   }
 
-  // ========== Phase 6: Gasless Shield Wrapper ==========
+  // ========== Phase 5: Gasless Shield Wrapper ==========
   // Depends only on Phase 3 (privacy-pool address + USDC). The wrapper is permissionless: any
   // relayer may submit, and it stores no owner or relayer address.
-  if (shouldRun(6)) {
+  if (shouldRun(5)) {
     console.log("\n" + "#".repeat(60));
-    console.log("  PHASE 6: Gasless Shield Wrapper");
+    console.log("  PHASE 5: Gasless Shield Wrapper");
     console.log("#".repeat(60));
 
     run(

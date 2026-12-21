@@ -131,7 +131,6 @@ const config: HardhatUserConfig = {
       "contracts/governance/IArmadaGovernance.sol":    { version: "0.8.20", settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "shanghai" } },
       "contracts/governance/IFeeCollector.sol":        { version: "0.8.20", settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "shanghai" } },
       "contracts/governance/IShieldPauseController.sol": { version: "0.8.20", settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "shanghai" } },
-      "contracts/governance/MockAdapterRegistry.sol":  { version: "0.8.20", settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "shanghai" } },
       "contracts/governance/MockFeeCollector.sol":     { version: "0.8.20", settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "shanghai" } },
       "contracts/governance/MockRedemptionDeps.sol":   { version: "0.8.20", settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "shanghai" } },
       "contracts/governance/ProxyImports.sol":         { version: "0.8.20", settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "shanghai" } },

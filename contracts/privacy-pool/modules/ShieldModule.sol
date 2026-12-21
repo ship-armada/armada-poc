@@ -12,16 +12,14 @@ import "../interfaces/IShieldModule.sol";
 import "../interfaces/IMerkleModule.sol";
 import "../types/PoseidonLibs.sol";
 import "../../governance/IShieldPauseController.sol";
-import "../../governance/IArmadaGovernance.sol";
 
 /// @title ShieldModule
 /// @notice Entry-point logic for moving value into the pool's commitment tree
 ///         (behavior spec section 7).
 /// @dev A user calls the router's `shield`, which delegatecalls here; tokens are pulled
 ///      from the caller and the notes are inserted as one leaf batch.
-///      Fee selection is two-way (spec section 7.3): privileged callers pay nothing;
-///      everyone else pays the flat `shieldFee` basis-point rate (spec section 2.4, modeled
-///      in the Lean fee reference).
+///      Every shield pays the flat `shieldFee` basis-point rate (spec sections 2.4 and 7.3,
+///      modeled in the Lean fee reference).
 contract ShieldModule is PrivacyPoolStorage, IShieldModule {
     using SafeERC20 for IERC20;
 
@@ -80,19 +78,6 @@ contract ShieldModule is PrivacyPoolStorage, IShieldModule {
     // INTERNAL HELPERS
     // ══════════════════════════════════════════════════════════════════════════
 
-    /// @notice True if `caller` is a trusted yield adapter per the governance registry.
-    /// @dev Fee-exempt shield path (issue #370). The gate is `authorized OR withdraw-only`, mirroring the
-    ///      yield adapter's own guard, so an adapter's wind-down exit re-shields stay fee-exempt
-    ///      until it is fully deauthorized (at which point the adapter blocks itself, so there is
-    ///      no dangling privilege). When adapterRegistry is unset, no caller is privileged. The
-    ///      `||` short-circuits, so the common authorized case costs a single STATICCALL.
-    function _isPrivilegedShieldCaller(address caller) internal view returns (bool) {
-        address reg = adapterRegistry;
-        if (reg == address(0)) return false;
-        return IAdapterRegistry(reg).authorizedAdapters(caller)
-            || IAdapterRegistry(reg).withdrawOnlyAdapters(caller);
-    }
-
     /// @notice Enforces the per-note shield constraints (spec section 7.1 step a).
     /// @dev Check order is pinned: positive value, blocklist, field-element npk, then the
     ///      (currently unreachable) ERC721 value check.
@@ -111,8 +96,7 @@ contract ShieldModule is PrivacyPoolStorage, IShieldModule {
     /// @notice Pulls the tokens for a shield and applies the fee (spec section 7.3).
     /// @dev Every pull into the pool's own balance is balance-delta checked, which rejects
     ///      fee-on-transfer and rebasing tokens; the fee leg to the treasury is
-    ///      not delta-checked. Selects one of two branches, in order: privileged caller
-    ///      (no fee), flat basis-point fee.
+    ///      not delta-checked.
     /// @param _note The commitment preimage as requested (gross value).
     /// @return adjustedNote The note with its value reduced by the fee taken.
     /// @return fee The total fee charged.
@@ -123,40 +107,23 @@ contract ShieldModule is PrivacyPoolStorage, IShieldModule {
 
         IERC20 token = IERC20(_note.token.tokenAddress);
 
-        if (_isPrivilegedShieldCaller(msg.sender)) {
-            // Privileged callers (e.g. the yield adapter) bypass all fees
-            adjustedNote = CommitmentPreimage({
-                npk: _note.npk,
-                token: _note.token,
-                value: _note.value
-            });
-            fee = 0;
+        (uint120 base, uint120 feeAmount) = _getFee(_note.value, true, shieldFee);
+        adjustedNote = CommitmentPreimage({
+            npk: _note.npk,
+            token: _note.token,
+            value: base
+        });
+        fee = feeAmount;
 
-            // Pull the full amount into the pool
-            uint256 balanceBefore = token.balanceOf(address(this));
-            token.safeTransferFrom(msg.sender, address(this), _note.value);
-            uint256 balanceAfter = token.balanceOf(address(this));
-            require(balanceAfter - balanceBefore == _note.value, "ShieldModule: Transfer failed");
-        } else {
-            // Flat fee path
-            (uint120 base, uint120 feeAmount) = _getFee(_note.value, true, shieldFee);
-            adjustedNote = CommitmentPreimage({
-                npk: _note.npk,
-                token: _note.token,
-                value: base
-            });
-            fee = feeAmount;
+        // Pull the net amount into the pool
+        uint256 balanceBefore = token.balanceOf(address(this));
+        token.safeTransferFrom(msg.sender, address(this), base);
+        uint256 balanceAfter = token.balanceOf(address(this));
+        require(balanceAfter - balanceBefore == base, "ShieldModule: Transfer failed");
 
-            // Pull the net amount into the pool
-            uint256 balanceBefore = token.balanceOf(address(this));
-            token.safeTransferFrom(msg.sender, address(this), base);
-            uint256 balanceAfter = token.balanceOf(address(this));
-            require(balanceAfter - balanceBefore == base, "ShieldModule: Transfer failed");
-
-            // Pull the fee to the treasury
-            if (feeAmount > 0 && treasury != address(0)) {
-                token.safeTransferFrom(msg.sender, treasury, feeAmount);
-            }
+        // Pull the fee to the treasury
+        if (feeAmount > 0 && treasury != address(0)) {
+            token.safeTransferFrom(msg.sender, treasury, feeAmount);
         }
     }
 

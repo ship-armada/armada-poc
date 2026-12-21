@@ -33,11 +33,9 @@ cd armada-poc
 source config/local.env
 npm run compile
 npm run deploy:cctp:hub
-npm run deploy:aave:hub        # required by deploy:yield
 npm run deploy:governance      # provides pool treasury + ShieldPauseController
 npm run deploy:privacy-pool:hub
 npm run deploy:gasless-wrapper:hub
-npm run deploy:yield:hub
 ```
 
 Sepolia is never touched: all commands run against `localhost:8545`
@@ -75,7 +73,7 @@ Pin the fixturenet clock to the replayed corpus: boot Anvil as above, but read `
 REPLAY_ALL=1 REPLAY_GENESIS=1 npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
 
 # Single vector (deployment must already be at that vector's pre-state):
-REPLAY_IDS=v2-admin-set-adapter-registry npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
+REPLAY_IDS=v2-shield-flat-fee npx hardhat run scripts/contract-vectors/replay-check.ts --network hub
 
 # The v1 corpus (historical; diverges by design, see below):
 REPLAY_FIXTURES_DIR=test-foundry/fixtures/contract-vectors \
@@ -91,8 +89,8 @@ address-book substitution (see TODOs in `replay-check.ts`).
 
 `test-foundry/fixtures/contract-vectors-v2/` (captured by `capture-v2.ts`) covers the
 behavioral surface main absorbed after the v1 corpus (deviation register D-15..D-18) that
-the single-chain pool keeps: registry-derived shield-fee exemption, token blocklist admin,
-deployer-gated initialize, and the reentrancy guard. It has 10 vectors. It was first captured from a fixturenet deployed from
+the single-chain pool keeps: the flat shield fee, token blocklist admin,
+deployer-gated initialize, and the reentrancy guard. It has 7 vectors. It was first captured from a fixturenet deployed from
 the pre-rewrite contracts and replayed 24/24 against the rewritten contracts.
 
 It was re-captured on 2026-10-14 from `main` @ `1f416cff` (the rewritten contracts, before
@@ -146,8 +144,17 @@ see `ARCHIVED.md`). The deploy sets the flat shield fee to 50 bps, so the two sh
 priced by it. With fewer deployer transactions the genesis mocks land at new addresses. The
 remaining 10 vectors record the pool with its flat shield fee.
 
+It was re-captured on 2026-12-21 for #682, which took yield out of the pool and the deploy
+sequence (no Aave mock or yield deploy). The four adapter-registry vectors went
+(`v2-admin-set-adapter-registry`, `v2-admin-set-adapter-registry-twice-revert`,
+`v2-shield-privileged-adapter`, `v2-shield-unprivileged-with-registry`), along with the
+`MockAdapterRegistry` genesis mock; the archived design is at git tag `pre-launch-scope-cut` (see
+`ARCHIVED.md`). `v2-shield-flat-fee` replaces them: BOB shields 20 USDC, and the 0.1 USDC flat fee
+goes to the treasury. With fewer deployer transactions the treasury, the pool and the genesis mocks
+land at new addresses. The remaining 7 vectors record the pool with no fee-exempt caller.
+
 CI (`.github/workflows/ci.yml`, job `golden-vector-replay`) replays the full v2 corpus and, on a
-separate fresh fixturenet, one vector selected by `REPLAY_IDS` (`v2-admin-set-adapter-registry`),
+separate fresh fixturenet, one vector selected by `REPLAY_IDS` (`v2-shield-flat-fee`),
 on every PR. The v1 corpus is not
 in CI: it intentionally diverges on the D-15/D-16/D-18 surface (see below).
 
@@ -218,8 +225,13 @@ Compiled at capture time with the repo's bundled solc from inline sources
   address book has `MOCK_FEE_MODULE`) — mode 0 zero-fee, mode 1 `totalFee = amount+1`
   (checked-subtraction panic path), mode 2 reverting `calculateShieldFee`
   (verbatim revert-bubbling path).
-- `MockAdapterRegistry` (v2 corpus) — settable `authorizedAdapters` /
-  `withdrawOnlyAdapters` flags for the registry-derived shield-fee exemption.
+- `MockAdapterRegistry` (archived v2 captures only; replay-check deploys it only when the
+  address book has `MOCK_ADAPTER_REGISTRY`) — settable `authorizedAdapters` /
+  `withdrawOnlyAdapters` flags for the archived registry-derived shield-fee exemption.
+
+The current v2 corpus's genesis deploys `MockShieldPauseController`, then `MaliciousReentrantToken`
+(a test contract under `contracts/test/`, not an inline mock); the order is load-bearing for address
+determinism.
 
 ## Uncovered
 

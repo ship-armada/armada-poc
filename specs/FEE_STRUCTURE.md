@@ -3,7 +3,7 @@ Subject to change! Let's discuss 👋
 
 ## Overview
 
-> **Launch fee.** The privacy pool charges a single flat shield fee: `shieldFee` basis points of each shield, paid to the treasury, set by the pool owner and capped at `MAX_SHIELD_FEE_BPS` = 1000 (10%). The deploy sets it to 50 bps. Privileged callers (yield adapters in the adapter registry) pay nothing. `shield`'s `integrator` argument is unused, so no integrator fee is charged or paid. K-4 (#683) adds per-shield integrator fees (`integratorBps`) and shielded protocol-fee notes owned by the armada-2 timelock. The Armada take tiers, integrator registry, custom terms and fee-module contract described in this document are the archived fee-module design (git tag `pre-launch-scope-cut`, see `ARCHIVED.md`). The yield vault treats a fee module as optional and, with none set, uses its own `yieldFeeBps`.
+> **Launch fee.** The privacy pool charges a single flat shield fee: `shieldFee` basis points of each shield, paid to the treasury, set by the pool owner and capped at `MAX_SHIELD_FEE_BPS` = 1000 (10%). The deploy sets it to 50 bps. Every shield pays it; no caller is fee-exempt. `shield`'s `integrator` argument is unused, so no integrator fee is charged or paid. K-4 (#683) adds per-shield integrator fees (`integratorBps`) and shielded protocol-fee notes owned by the armada-2 timelock. The Armada take tiers, integrator registry, custom terms and fee-module contract described in this document are the archived fee-module design (git tag `pre-launch-scope-cut`, see `ARCHIVED.md`). Yield is not in the launch product (Nitro takes that role later), so the yield fee, the shielded-lend row and the yield vault described here are archived design at the same tag.
 
 Armada charges fees **only at shield (deposit)**. All operations inside the shielded pool are either free or minimal.
 
@@ -224,6 +224,8 @@ event YieldVaultUpdated(address indexed oldVault, address indexed newVault);
 ---
 
 ## Yield Fee
+
+> **Archived design.** No yield vault is deployed; this section describes the archived vault (see `ARCHIVED.md`).
 
 Separate from shield fees. Charged when users redeem yield from the Aave integration.
 

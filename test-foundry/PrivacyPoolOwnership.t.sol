@@ -146,8 +146,8 @@ contract PrivacyPoolOwnershipTest is OwnershipTransferTests, PoseidonLinker {
     ///         storage through delegatecall, so every existing variable must keep its slot.
     function test_pendingOwnerDoesNotShiftExistingStorage() public {
         pool.transferOwnership(newOwner);
-        // owner + initialized share slot 53; adapterRegistry is slot 56; pendingOwner is slot 57.
+        // owner + initialized share slot 53; pendingOwner is slot 56.
         assertEq(address(uint160(uint256(vm.load(address(pool), bytes32(uint256(53)))))), address(this), "owner slot");
-        assertEq(address(uint160(uint256(vm.load(address(pool), bytes32(uint256(57)))))), newOwner, "pendingOwner slot");
+        assertEq(address(uint160(uint256(vm.load(address(pool), bytes32(uint256(56)))))), newOwner, "pendingOwner slot");
     }
 }

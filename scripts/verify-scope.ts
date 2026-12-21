@@ -7,7 +7,7 @@ export type VerifyScope = "full" | "launch1";
  * Groups that check Launch 2 components. In a Launch 1 run their manifests are absent (mainnet)
  * or belong to an older stack (Sepolia), so checking them only produces warnings or false failures.
  */
-export const LAUNCH2_GROUPS = ["SNARK Verification", "Privacy Pool Wiring", "Yield + Fee Wiring"];
+export const LAUNCH2_GROUPS = ["SNARK Verification", "Privacy Pool Wiring"];
 
 /** VERIFY_SCOPE: unset or empty = full, "launch1" = Launch 1 only. */
 export function resolveVerifyScope(env: NodeJS.ProcessEnv): VerifyScope {

@@ -99,8 +99,6 @@ export interface NetworkConfig {
     pollIntervalMs: number;
     pollTimeoutMs: number;
   };
-  /** Aave mock yield rate in basis points */
-  aaveYieldBps: number;
   /** Governance timelock delay in seconds */
   timelockDelay: number;
   /** Relayer HTTP API port */
@@ -541,7 +539,6 @@ export function getNetworkConfig(): NetworkConfig {
     },
     // Default 5,000,000 bps (50,000% APY) is intentionally high for local fast-forward testing.
     // Sepolia overrides to 50,000 bps (500%). Production must set an appropriate value.
-    aaveYieldBps: numEnv("AAVE_YIELD_BPS", 5000000),
     timelockDelay: numEnv("TIMELOCK_DELAY", 172800),
     relayerPort: numEnv("RELAYER_PORT", 3001),
     ethUsdcPrice: numEnv("ETH_USDC_PRICE", 2000),

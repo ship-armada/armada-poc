@@ -19,14 +19,8 @@ interface IPrivacyPool {
     /// @notice Emitted when shield pause controller contract is set
     event ShieldPauseContractSet(address indexed shieldPauseContract);
 
-    /// @notice Emitted when fee module is set
-    event FeeModuleSet(address indexed feeModule);
-
-    /// @notice Emitted when the flat shield fee (emergency flat-fee mode, D-24) is set
+    /// @notice Emitted when the flat shield fee is set
     event ShieldFeeSet(uint120 feeBps);
-
-    /// @notice Emitted when the governance adapter registry is set (set-once, issue #370)
-    event AdapterRegistrySet(address indexed adapterRegistry);
 
     /// @notice Emitted when the owner proposes a new owner (address(0) cancels a pending proposal)
     event OwnershipTransferStarted(address indexed previousOwner, address indexed newOwner);
@@ -116,25 +110,12 @@ interface IPrivacyPool {
     function acceptOwnership() external;
 
     /**
-     * @notice Set the flat shield fee in basis points. Reverts while a fee module is wired (#155);
-     *         the flat fee applies only without one (emergency mode for a broken fee module).
+     * @notice Set the flat shield fee in basis points, charged on every shield.
      * @param feeBps Fee in basis points (50 = 0.50%)
      */
     function setShieldFee(uint120 feeBps) external;
 
 
-    /**
-     * @notice Set the governance adapter registry that determines fee-exempt shield privilege.
-     * @dev Set-once: callable only while unset and only with a non-zero address (issue #370).
-     * @param _adapterRegistry Address of the AdapterRegistry contract
-     */
-    function setAdapterRegistry(address _adapterRegistry) external;
-
-    /**
-     * @notice Set the fee module address (ArmadaFeeModule proxy)
-     * @param _feeModule Address of the fee module (or address(0) to use flat fee fallback)
-     */
-    function setFeeModule(address _feeModule) external;
 
     // Note: View functions (merkleRoot, treeNumber, nullifiers, rootHistory)
     // are implemented via public storage variables in PrivacyPoolStorage

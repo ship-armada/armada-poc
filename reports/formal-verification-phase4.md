@@ -15,7 +15,7 @@ Halmos symbolic execution was run against the POC contracts. **15 properties are
 
 - `HalmosAllocationTest` mirrors the crowdfund allocation math. Its signature differs from `ArmadaCrowdfund._computeAllocation(committed, hop, effectiveCap)`.
 - `HalmosCheckpointTest` mirrors an ERC20Votes-style `_checkpointsLookup` binary search, not the OpenZeppelin `ERC20Votes` code that `ArmadaToken` uses.
-- `HalmosFeeTest` mirrors the pool's flat-fee `_getFee`, which now lives only in `ShieldModule`. It doesn't cover `ArmadaFeeModule`.
+- `HalmosFeeTest` mirrors the pool's flat-fee `_getFee`, which now lives only in `ShieldModule`. That is the pool's only shield-fee formula: the fee module is archived at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`).
 
 ## Results by Contract
 

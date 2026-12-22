@@ -1,5 +1,5 @@
-// ABOUTME: The pool's legacy flat shield fee is settable only while no fee module is wired (#155).
-// ABOUTME: Detaching the fee module puts the pool in emergency flat-fee mode, where the setter works again.
+// ABOUTME: The pool's flat shield fee is the only shield-fee mechanism: owner-settable, paid to the
+// ABOUTME: treasury, and charged the same whether or not the shield names an integrator.
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.17;
 
@@ -19,7 +19,7 @@ contract PrivacyPoolShieldFeeGuardTest is Test, PoseidonLinker {
     MockUSDCV2 internal usdc;
 
     address internal constant TREASURY = address(0xFEE);
-    address internal constant FEE_MODULE = address(0xFEE0);
+    address internal constant INTEGRATOR = address(0x1E7);
     address internal shielder = address(0x5111E1D);
 
     function setUp() public {
@@ -38,7 +38,7 @@ contract PrivacyPoolShieldFeeGuardTest is Test, PoseidonLinker {
         );
     }
 
-    function _shield(uint120 amount) internal {
+    function _shield(uint120 amount, address integrator) internal {
         usdc.mint(shielder, amount);
         ShieldRequest[] memory requests = new ShieldRequest[](1);
         requests[0] = ShieldRequest({
@@ -51,44 +51,62 @@ contract PrivacyPoolShieldFeeGuardTest is Test, PoseidonLinker {
         });
         vm.startPrank(shielder);
         usdc.approve(address(pool), amount);
-        pool.shield(requests, address(0));
+        pool.shield(requests, integrator);
         vm.stopPrank();
     }
 
-    /// @notice WHY: without a fee module the flat fee is the live rate, so the owner must be able
-    ///         to set it (this is also how the deploy script configures the pool before wiring the
-    ///         fee module).
-    function test_setShieldFeeWorksWithoutFeeModule() public {
+    /// @notice WHY: the flat fee is the live shield rate, so the owner must be able to set it
+    ///         (this is how the deploy script configures the pool).
+    function test_setShieldFeeWorks() public {
         pool.setShieldFee(50);
         assertEq(pool.shieldFee(), 50);
     }
 
-    /// @notice WHY: the flat fee is what shields pay in emergency flat-fee mode, so a change must be
-    ///         announced on-chain for monitors and indexers.
+    /// @notice WHY: the flat fee is what every shield pays, so a change must be announced on-chain
+    ///         for monitors and indexers.
     function test_setShieldFeeEmitsEvent() public {
         vm.expectEmit(false, false, false, true, address(pool));
         emit ShieldFeeSet(75);
         pool.setShieldFee(75);
     }
 
-    /// @notice WHY: while a fee module is wired it alone sets the fee. Accepting a flat-fee change
-    ///         then would silently do nothing and make `shieldFee()` disagree with the fee charged.
-    function test_setShieldFeeRevertsWhileFeeModuleIsActive() public {
-        pool.setFeeModule(FEE_MODULE);
-        vm.expectRevert("PrivacyPool: use fee module");
-        pool.setShieldFee(50);
+    /// @notice WHY: the pool has one shield-fee mechanism. A fee-module pointer would let the owner
+    ///         swap in arbitrary pricing code for every shield, so no setter or getter may exist.
+    function test_feeModuleSurfaceIsGone() public {
+        (bool okSet,) = address(pool).call(abi.encodeWithSignature("setFeeModule(address)", address(0xFEE0)));
+        assertFalse(okSet, "setFeeModule");
+        (bool okGet,) = address(pool).call(abi.encodeWithSignature("feeModule()"));
+        assertFalse(okGet, "feeModule()");
     }
 
-    /// @notice WHY: the flat-fee fallback is the emergency mode for a broken or misbehaving fee
-    ///         module. Detaching it must unlock the setter, and shields must then pay the flat fee.
-    function test_detachingFeeModuleRestoresFlatFeeMode() public {
-        pool.setFeeModule(FEE_MODULE);
-        pool.setFeeModule(address(0));
+    /// @notice WHY: every shield pays the same fee. A fee-exempt caller list (the yield adapter's
+    ///         registry) would let whoever controls that list shield for free, so the pool must
+    ///         expose no registry pointer or setter. (The inert `privilegedShieldCallers` slot is
+    ///         never read; its removal is tracked in #699.)
+    function test_noFeeExemptCallerSurface() public {
+        (bool okSet,) = address(pool).call(abi.encodeWithSignature("setAdapterRegistry(address)", address(0xADA)));
+        assertFalse(okSet, "setAdapterRegistry");
+        (bool okGet,) = address(pool).call(abi.encodeWithSignature("adapterRegistry()"));
+        assertFalse(okGet, "adapterRegistry()");
+    }
 
+    /// @notice WHY: shields pay the flat fee to the treasury and the note carries the rest.
+    function test_shieldPaysFlatFeeToTreasury() public {
         pool.setShieldFee(30);
-        _shield(1_000e6);
+        _shield(1_000e6, address(0));
 
         assertEq(usdc.balanceOf(TREASURY), 3e6, "flat 30 bps fee paid to treasury");
+        assertEq(usdc.balanceOf(address(pool)), 997e6, "note value is the amount after the fee");
+    }
+
+    /// @notice WHY: until per-shield integrator fees exist (#683), naming an integrator must not
+    ///         change what the shielder pays or route any of it to the integrator.
+    function test_integratorArgumentChangesNothing() public {
+        pool.setShieldFee(30);
+        _shield(1_000e6, INTEGRATOR);
+
+        assertEq(usdc.balanceOf(TREASURY), 3e6, "flat fee still paid to treasury");
+        assertEq(usdc.balanceOf(INTEGRATOR), 0, "integrator receives nothing");
         assertEq(usdc.balanceOf(address(pool)), 997e6, "note value is the amount after the fee");
     }
 }

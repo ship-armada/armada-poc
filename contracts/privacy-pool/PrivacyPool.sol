@@ -30,7 +30,7 @@ import "./types/SnarkTypes.sol";
 contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
     using SafeERC20 for IERC20;
 
-    /// @notice Maximum settable shield fee in basis points (10%), matching ArmadaFeeModule.MAX_BPS.
+    /// @notice Maximum settable shield fee in basis points (10%).
     /// @dev Bounds setShieldFee so a single mis-proposal cannot brick shields by consuming all deposited value.
     uint256 public constant MAX_SHIELD_FEE_BPS = 1000;
 
@@ -118,7 +118,7 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
     /**
      * @notice Shield tokens into the privacy pool
      * @param _shieldRequests Array of shield requests
-     * @param integrator Integrator address for fee split (address(0) for no integrator)
+     * @param integrator Integrator address (address(0) for none); no integrator fee is charged or paid
      */
     function shield(ShieldRequest[] calldata _shieldRequests, address integrator) external override nonReentrant {
         _delegatecall(shieldModule, abi.encodeCall(IShieldModule.shield, (_shieldRequests, integrator)));
@@ -211,36 +211,14 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
     }
 
     /**
-     * @notice Set the flat shield fee in basis points
-     * @dev Only while no fee module is wired (#155): the flat fee applies only then, so setting it
-     *      while a fee module is active would do nothing and leave `shieldFee()` disagreeing with
-     *      the fee charged. Detaching the fee module (`setFeeModule(address(0))`) is the emergency
-     *      mode for a broken fee module: shields then pay this flat fee, and it can be set again.
+     * @notice Set the flat shield fee in basis points, charged on every shield
      * @param _feeBps Fee in basis points (50 = 0.50%)
      */
     function setShieldFee(uint120 _feeBps) external override {
         require(msg.sender == owner, "PrivacyPool: Only owner");
-        require(feeModule == address(0), "PrivacyPool: use fee module");
         require(_feeBps <= MAX_SHIELD_FEE_BPS, "PrivacyPool: Fee too high");
         shieldFee = _feeBps;
         emit ShieldFeeSet(_feeBps);
-    }
-
-    /**
-     * @notice Set the governance adapter registry that determines fee-exempt shield privilege.
-     * @dev Set-once (issue #370): callable only while unset and only with a non-zero address. After the
-     *      first successful call — done at deploy/link time — the owner has no path to grant or change
-     *      shield privilege; trust flows solely from the timelock-governed registry. Shield-fee exemption
-     *      is derived from IAdapterRegistry (authorized OR withdraw-only), replacing the retired owner-set
-     *      privilegedShieldCallers flag.
-     * @param _adapterRegistry Address of the AdapterRegistry contract
-     */
-    function setAdapterRegistry(address _adapterRegistry) external override {
-        require(msg.sender == owner, "PrivacyPool: Only owner");
-        require(adapterRegistry == address(0), "PrivacyPool: registry already set");
-        require(_adapterRegistry != address(0), "PrivacyPool: zero registry");
-        adapterRegistry = _adapterRegistry;
-        emit AdapterRegistrySet(_adapterRegistry);
     }
 
     /**
@@ -251,16 +229,6 @@ contract PrivacyPool is PrivacyPoolStorage, IPrivacyPool {
         require(msg.sender == owner, "PrivacyPool: Only owner");
         shieldPauseContract = _shieldPauseContract;
         emit ShieldPauseContractSet(_shieldPauseContract);
-    }
-
-    /**
-     * @notice Set the fee module address (ArmadaFeeModule proxy)
-     * @param _feeModule Address of the fee module (or address(0) to use flat fee fallback)
-     */
-    function setFeeModule(address _feeModule) external override {
-        require(msg.sender == owner, "PrivacyPool: Only owner");
-        feeModule = _feeModule;
-        emit FeeModuleSet(_feeModule);
     }
 
     // ══════════════════════════════════════════════════════════════════════════

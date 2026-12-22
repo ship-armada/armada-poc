@@ -1,5 +1,5 @@
-// ABOUTME: Verify-deployment scope: Launch 1 runs skip the Launch 2 groups (SNARK keys, privacy pool,
-// ABOUTME: yield/fee) and end with a Launch-1-specific verdict; standalone runs keep the full check set.
+// ABOUTME: Verify-deployment scope: Launch 1 runs skip the Launch 2 groups (SNARK keys, privacy pool)
+// ABOUTME: and end with a Launch-1-specific verdict; standalone runs keep the full check set.
 import { expect } from "chai";
 import { LAUNCH2_GROUPS, resolveVerifyScope, verificationVerdict } from "../scripts/verify-scope";
 
@@ -26,7 +26,7 @@ describe("verify_deployment scope", function () {
   // either absent (mainnet: "manifest not found" warnings) or stale (Sepolia: an older stack's
   // privacy pool compared against the fresh governance contracts, i.e. false failures).
   it("lists the Launch 2 groups", function () {
-    expect(LAUNCH2_GROUPS).to.deep.equal(["SNARK Verification", "Privacy Pool Wiring", "Yield + Fee Wiring"]);
+    expect(LAUNCH2_GROUPS).to.deep.equal(["SNARK Verification", "Privacy Pool Wiring"]);
   });
 
   describe("verificationVerdict", function () {

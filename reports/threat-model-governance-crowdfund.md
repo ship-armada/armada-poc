@@ -3,7 +3,7 @@
 **Domain:** ArmadaGovernor, ArmadaToken, ArmadaTreasuryGov, TreasurySteward, ShieldPauseController, RevenueCounter, RevenueLock, RevenueReserveDistributor, ArmadaWindDown, ArmadaRedemption, RedemptionRouter, ArmadaCrowdfund (including its Multicall surface, see `reports/multicall/`)
 **Date:** 2026-02-17 (updated 2026-10-28)
 
-> **Status (2026-10-28):** the Launch 1 governance contracts are being abandoned in favour of a new governance system (design TBD), and the crowdfund is winding up. This model covers the deployed Launch 1 contracts and is kept accurate for them, but it won't be extended to the replacement. The privacy pool, yield and fee module are covered by `threat-model-privacy-pool-yield.md`.
+> **Status (2026-10-28):** the Launch 1 governance contracts are being abandoned in favour of a new governance system (design TBD), and the crowdfund is winding up. This model covers the deployed Launch 1 contracts and is kept accurate for them, but it won't be extended to the replacement. The privacy pool, and the archived fee module and yield contracts, are covered by `threat-model-privacy-pool-yield.md`.
 
 ---
 

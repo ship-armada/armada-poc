@@ -54,14 +54,8 @@ function loadJson<T>(filename: string): T | null {
   return JSON.parse(fs.readFileSync(filePath, "utf-8")) as T;
 }
 
-interface YieldDeployment {
-  chainId: number;
-  contracts: { armadaYieldAdapter: string };
-}
-
 interface HubContractAddresses {
   privacyPool: string;
-  armadaYieldAdapter: string;
   usdc: string;
   messageTransmitter: string;
   tokenMessenger: string;
@@ -89,14 +83,6 @@ function loadHubAddresses(): HubContractAddresses {
     throw new Error(`${ppFile} is missing contracts.privacyPool.`);
   }
 
-  const yieldFile = `yield-hub${suffix}.json`;
-  const yieldDeployment = loadJson<YieldDeployment>(yieldFile);
-  if (!yieldDeployment?.contracts?.armadaYieldAdapter) {
-    throw new Error(
-      `${yieldFile} with armadaYieldAdapter not found. Run deploy_yield.ts first.`,
-    );
-  }
-
   const cctpFile = `hub${suffix}-v3.json`;
   const cctpDeployment = loadJson<CCTPDeployment>(cctpFile);
   if (!cctpDeployment) {
@@ -105,7 +91,6 @@ function loadHubAddresses(): HubContractAddresses {
 
   return {
     privacyPool: ppDeployment.contracts.privacyPool,
-    armadaYieldAdapter: yieldDeployment.contracts.armadaYieldAdapter,
     usdc: cctpDeployment.contracts.usdc,
     messageTransmitter: cctpDeployment.contracts.messageTransmitter,
     tokenMessenger: cctpDeployment.contracts.tokenMessenger,
@@ -176,7 +161,6 @@ async function main() {
 
   console.log("[armada] Hub contract addresses:");
   console.log(`  PrivacyPool:           ${hubAddresses.privacyPool}`);
-  console.log(`  ArmadaYieldAdapter:    ${hubAddresses.armadaYieldAdapter}`);
   console.log(`  USDC:                  ${hubAddresses.usdc}`);
   console.log(`  MessageTransmitter:    ${hubAddresses.messageTransmitter}`);
   console.log(`  TokenMessenger:        ${hubAddresses.tokenMessenger}`);
@@ -233,11 +217,11 @@ async function main() {
   console.log();
 
   // Build the per-chain allowed-targets map.
-  //   hub:    PrivacyPool + ArmadaYieldAdapter + (optional) GaslessShieldWrapper
+  //   hub:    PrivacyPool + (optional) GaslessShieldWrapper
   //   client: GaslessShieldWrapperClient (when deployed)
   // Phase A selectors are hub-only today, so clients only need the wrapper allow-listed.
   const allowedTargetsByChain = new Map<number, string[]>();
-  const hubTargets: string[] = [hubAddresses.privacyPool, hubAddresses.armadaYieldAdapter];
+  const hubTargets: string[] = [hubAddresses.privacyPool];
   if (hubAddresses.gaslessShieldWrapper) {
     hubTargets.push(hubAddresses.gaslessShieldWrapper);
   }

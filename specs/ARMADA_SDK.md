@@ -13,6 +13,12 @@ Claimable Shielded Payments brief, neither of which will necessarily be availabl
 > `pre-launch-scope-cut` (see `ARCHIVED.md`), so the SDK items that target them (the
 > `encodeCctpBinding` encoder and cross-chain shield variant in §4.6, the CCTP liveness check in
 > §4.7, the cross-chain lifecycle in §7) have no counterpart in the current contracts.
+>
+> The yield contracts (`ArmadaYieldVault`, `ArmadaYieldAdapter` with `lendAndShield` /
+> `redeemAndShield`, `YieldAdaptParams`) are archived at the same tag (#682); yield is a
+> post-launch, Nitro-era concern. The SDK's yield items (the yield adaptParams encoders and
+> wrapper calldata builders in §4.6, `wrappers.yieldAdapter` in `PoolConfig`) likewise have no
+> counterpart in the current contracts.
 
 ### Implementation readiness
 
@@ -533,8 +539,8 @@ address, `feesCacheId`, TTL). Fees are bound in-band on both paths:
   **grossed-up fee tiers** so the relayer nets its target amount *after* the on-chain shield
   fee is applied — the gross-up math is part of the SDK's fee model, not left to callers.
 
-The SDK's fee math MUST be tested against `FEE_STRUCTURE.md` and the fee-module contract
-behavior on both paths (the SDK computes what the contract enforces, verified by integration
+The SDK's fee math MUST be tested against `FEE_STRUCTURE.md` and the pool's shield-fee
+behavior (`specs/PRIVACY_POOL_CONTRACT.md` §7.3) on both paths (the SDK computes what the contract enforces, verified by integration
 test, not a parallel formula).
 
 ### 4.7 Preflight
@@ -544,7 +550,7 @@ test, not a parallel formula).
 - merkle root of the plan still accepted by the pool (root freshness),
 - no input nullifier already spent on-chain,
 - shield-pause controller state (for shield plans),
-- fee quote unexpired and consistent with current fee-module state,
+- fee quote unexpired and consistent with the pool's current `shieldFee`,
 - CCTP domain/messenger liveness for cross-chain plans,
 - balance sufficiency including fee output.
 

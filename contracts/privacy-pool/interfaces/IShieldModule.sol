@@ -29,7 +29,7 @@ interface IShieldModule {
      * @notice Shield tokens into the pool
      * @dev Transfers tokens from sender, creates commitments, inserts into merkle tree
      * @param _shieldRequests Array of shield requests to process
-     * @param integrator Integrator address for fee split (address(0) for no integrator)
+     * @param integrator Integrator address (address(0) for none); no integrator fee is charged or paid
      */
     function shield(ShieldRequest[] calldata _shieldRequests, address integrator) external;
 }

@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "generatedAt": "2026-12-21T17:59:53.534Z",
+  "generatedAt": "2026-12-21T22:09:09.669Z",
   "generator": "scripts/contract-vectors/capture-v2.ts",
   "network": {
     "name": "local fixturenet (Anvil hub chain)",
@@ -15,12 +15,9 @@
     "source config/local.env",
     "npm run compile",
     "npm run deploy:cctp:hub",
-    "npm run deploy:aave:hub",
     "npm run deploy:governance",
     "npm run deploy:privacy-pool:hub",
     "npm run deploy:gasless-wrapper:hub",
-    "npm run deploy:yield:hub",
-    "npm run deploy:fee-module",
     "npx hardhat run scripts/contract-vectors/capture-v2.ts --network hub"
   ],
   "addressBook": {
@@ -28,74 +25,27 @@
     "ALICE": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
     "BOB": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
     "CAROL": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
-    "TREASURY": "0x0165878A594ca255338adfa4d48449f69242Eb8F",
-    "POOL": "0x7a2088a1bFc9d81c55368AE168C2C02570cB814F",
-    "VERIFIER_MODULE": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
+    "TREASURY": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
+    "POOL": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
+    "VERIFIER_MODULE": "0xc6e7DF5E7b4f2A278906862b61205850344D4e7d",
     "USDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-    "FEE_MODULE": "0xb7278A61aa25c888815aFC32Ad3cC52fF24fE575",
-    "MOCK_PAUSE": "0xc351628EB244ec633d5f21fBD6621e1a683B1181",
-    "MOCK_FEE_MODULE": "0xFD471836031dc5108809D173A067e8486B9047A3",
-    "MOCK_ADAPTER_REGISTRY": "0xcbEAF3BDe82155F56486Fb5a1072cb8baAf547cc",
-    "MALICIOUS_TOKEN": "0x1429859428C0aBc9C2C47C8Ee9FBaf82cFA0F20f"
+    "MOCK_PAUSE": "0x5eb3Bc0a489C5A8288765d2336659EbCA68FCd00",
+    "MALICIOUS_TOKEN": "0x36C02dA8a0983159322a80FFE9F24b1acfF8B570"
   },
   "notes": [
     "Delta corpus for the post-drift behavior (main absorbed M0-era fixes after the v1 corpus): replay against the rewritten contracts is the post-drift equivalence gate.",
-    "Genesis deploy order is load-bearing: MockShieldPauseController, MockConfigurableFeeModule, MockAdapterRegistry, MaliciousReentrantToken, then funding/approvals (see replay-check.ts).",
+    "Genesis deploy order is load-bearing: MockShieldPauseController, MaliciousReentrantToken, then funding/approvals (see replay-check.ts).",
     "Replay requires the fixturenet booted with --timestamp <generatedAt unix> (EIP-2612-free corpus, but keep the harness invariant)."
   ],
   "vectors": [
     {
-      "id": "v2-admin-set-shield-fee-fee-module-active-revert",
-      "file": "v2-admin-set-shield-fee-fee-module-active-revert.json",
-      "category": "admin",
-      "dependsOn": [],
-      "proofsBypassed": false,
-      "outcome": "revert",
-      "revertReason": "PrivacyPool: use fee module",
-      "description": "Owner's flat shield-fee change is rejected while the fee module is wired (D-24, #155): the flat fee applies only without a fee module."
-    },
-    {
-      "id": "v2-admin-set-adapter-registry",
-      "file": "v2-admin-set-adapter-registry.json",
-      "category": "admin",
+      "id": "v2-shield-flat-fee",
+      "file": "v2-shield-flat-fee.json",
+      "category": "shield",
       "dependsOn": [],
       "proofsBypassed": false,
       "outcome": "success",
-      "description": "Owner sets the timelock-governed adapter registry (set-once). Setup tx authorizes CAROL in the mock registry — CAROL's next shield pays no fee."
-    },
-    {
-      "id": "v2-admin-set-adapter-registry-twice-revert",
-      "file": "v2-admin-set-adapter-registry-twice-revert.json",
-      "category": "admin",
-      "dependsOn": [
-        "v2-admin-set-adapter-registry"
-      ],
-      "proofsBypassed": false,
-      "outcome": "revert",
-      "revertReason": "PrivacyPool: registry already set",
-      "description": "Second setAdapterRegistry reverts — the registry is immutable once set (owner has no path to grant shield privilege after configuration)."
-    },
-    {
-      "id": "v2-shield-privileged-adapter",
-      "file": "v2-shield-privileged-adapter.json",
-      "category": "shield",
-      "dependsOn": [
-        "v2-admin-set-adapter-registry"
-      ],
-      "proofsBypassed": false,
-      "outcome": "success",
-      "description": "CAROL (authorized in the registry) shields 20 USDC with the fee module wired (50 bps base take): fee = 0, full value committed (D-18 registry-derived exemption)."
-    },
-    {
-      "id": "v2-shield-unprivileged-with-registry",
-      "file": "v2-shield-unprivileged-with-registry.json",
-      "category": "shield",
-      "dependsOn": [
-        "v2-shield-privileged-adapter"
-      ],
-      "proofsBypassed": false,
-      "outcome": "success",
-      "description": "BOB (NOT in the registry) shields 20 USDC with the registry set: the fee module's 50 bps fee is charged and sent to treasury — proves the retired privilegedShieldCallers map is inert (D-18)."
+      "description": "BOB shields 20 USDC: the flat 50 bps shield fee (0.1 USDC) goes to the treasury and the note carries the rest. No caller is fee-exempt."
     },
     {
       "id": "v2-admin-add-to-blocklist",

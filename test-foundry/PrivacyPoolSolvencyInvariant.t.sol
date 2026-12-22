@@ -1,5 +1,5 @@
 // ABOUTME: Invariant suite: for every token, the pool's balance covers the notes it treats as unspent.
-// ABOUTME: Drives multi-asset shields, transfers, unshields and yield (#608).
+// ABOUTME: Drives multi-asset shields, transfers, unshields and tampered transactions (#608).
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.17;
 
@@ -12,12 +12,6 @@ import "../contracts/privacy-pool/modules/MerkleModule.sol";
 import "../contracts/privacy-pool/modules/VerifierModule.sol";
 import "../contracts/privacy-pool/types/PoseidonLibs.sol";
 import "../contracts/cctp/MockUSDCV2.sol";
-import "../contracts/yield/ArmadaYieldVault.sol";
-import "../contracts/yield/ArmadaYieldAdapter.sol";
-import "../contracts/yield/YieldAdaptParams.sol";
-import "../contracts/aave-mock/MockAaveSpoke.sol";
-import "../contracts/governance/MockAdapterRegistry.sol";
-import "../contracts/governance/ArmadaTreasuryGov.sol";
 import "./helpers/PoseidonLinker.sol";
 
 /// @title SolvencyHandler — drives the pool and mirrors the notes it treats as unspent
@@ -26,11 +20,7 @@ import "./helpers/PoseidonLinker.sol";
 ///      ledger is updated to match what the pool now treats as spent or unspent — including actions
 ///      that should be rejected (tampered transactions). If one of those were ever accepted, the
 ///      per-token balance check in the invariant would fail.
-///      Fees use the pool's flat shield fee; the fee-module branch is not driven here.
-///      Yield runs through the real ArmadaYieldAdapter + ArmadaYieldVault + MockAaveSpoke, so value
-///      moves between USDC notes and ayUSDC (vault share) notes. Those ghost notes take their values
-///      from what the adapter reports (shares minted, assets redeemed), not from the pool's balance
-///      change, so the per-token check verifies the pool really received what it credited.
+///      Fees use the pool's flat shield fee.
 contract SolvencyHandler is Test {
     struct Note {
         address token;
@@ -42,8 +32,6 @@ contract SolvencyHandler is Test {
     PrivacyPool public pool;
     MockUSDCV2 public usdc;
     MockUSDCV2 public other;
-    ArmadaYieldAdapter public adapter;
-    ArmadaYieldVault public vault;
 
     address public shielder = address(0x5111E1D);
     address public recipient = address(0xBEEF);
@@ -56,10 +44,6 @@ contract SolvencyHandler is Test {
     uint256 public calls_shield;
     uint256 public calls_transfer;
     uint256 public calls_unshieldLocal;
-    uint256 public calls_lend;
-    uint256 public calls_redeem;
-    uint256 public calls_redeemWithFee;
-    uint256 public calls_accrueYield;
     uint256 public rejected_tampered;
 
     /// @notice Tampered transactions (proof-unbound calldata changes, replays) the pool ACCEPTED.
@@ -76,14 +60,11 @@ contract SolvencyHandler is Test {
     constructor(
         PrivacyPool _pool,
         MockUSDCV2 _usdc,
-        MockUSDCV2 _other,
-        ArmadaYieldAdapter _adapter
+        MockUSDCV2 _other
     ) {
         pool = _pool;
         usdc = _usdc;
         other = _other;
-        adapter = _adapter;
-        vault = ArmadaYieldVault(address(_adapter.vault()));
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -138,7 +119,7 @@ contract SolvencyHandler is Test {
         bytes32[] memory commitments = new bytes32[](2);
         commitments[0] = keccak256(abi.encode("out", _nonce, 0));
         commitments[1] = keccak256(abi.encode("out", _nonce, 1));
-        Transaction memory txn = _transaction(commitments, 2, UnshieldType.NONE, bytes32(0));
+        Transaction memory txn = _transaction(commitments, 2, UnshieldType.NONE);
 
         if (_transact(txn)) {
             _recordSpend(txn);
@@ -161,7 +142,7 @@ contract SolvencyHandler is Test {
             token: _erc20(note.token),
             value: value
         });
-        Transaction memory txn = _unshieldTransaction(note, preimage, bytes32(0));
+        Transaction memory txn = _unshieldTransaction(note, preimage);
 
         if (_transact(txn)) {
             _recordSpend(txn);
@@ -169,66 +150,6 @@ contract SolvencyHandler is Test {
             paidToRecipient[note.token] += value;
             calls_unshieldLocal++;
         }
-    }
-
-    /// @notice Yield lend: spend part of a USDC note into the vault; the adapter re-shields ayUSDC.
-    function lend(uint256 noteSeed, uint256 amountSeed) external {
-        (bool found, uint256 i) = _findNote(noteSeed, address(usdc));
-        if (!found) return;
-        Note memory note = notes[i];
-        uint120 value = uint120(bound(amountSeed, 1, note.value));
-
-        bytes32 npk = _npk();
-        ShieldCiphertext memory ciphertext = _emptyCiphertext();
-        Transaction memory txn = _adapterUnshield(
-            note, value, YieldAdaptParams.encode(npk, ciphertext.encryptedBundle, ciphertext.shieldKey)
-        );
-
-        try adapter.lendAndShield(txn, npk, ciphertext) returns (uint256 shares) {
-            _recordSpend(txn);
-            _spendWithChange(i, note, value);
-            notes.push(Note(address(vault), uint120(shares)));
-            calls_lend++;
-        } catch {}
-    }
-
-    /// @notice Yield redeem: spend part of an ayUSDC note; the adapter re-shields the USDC proceeds,
-    ///         split between the user and (optionally) a relayer fee note bound in adaptParams.
-    function redeem(uint256 noteSeed, uint256 sharesSeed, uint256 feeSeed) external {
-        (bool found, uint256 i) = _findNote(noteSeed, address(vault));
-        if (!found) return;
-        Note memory note = notes[i];
-        uint120 shares = uint120(bound(sharesSeed, 1, note.value));
-        uint256 fee = bound(feeSeed, 0, adapter.previewRedeem(shares) / 2);
-
-        bytes32 npk = _npk();
-        bytes32 feeNpk = fee > 0 ? _npk() : bytes32(0);
-        ShieldCiphertext memory ciphertext = _emptyCiphertext();
-        Transaction memory txn = _adapterUnshield(
-            note,
-            shares,
-            YieldAdaptParams.encode(
-                npk, ciphertext.encryptedBundle, ciphertext.shieldKey,
-                feeNpk, ciphertext.encryptedBundle, ciphertext.shieldKey, fee
-            )
-        );
-
-        try adapter.redeemAndShield(txn, npk, ciphertext, feeNpk, ciphertext, fee) returns (uint256 assets) {
-            _recordSpend(txn);
-            _spendWithChange(i, note, shares);
-            if (assets > fee) notes.push(Note(address(usdc), uint120(assets - fee)));
-            if (fee > 0) {
-                notes.push(Note(address(usdc), uint120(fee)));
-                calls_redeemWithFee++;
-            }
-            calls_redeem++;
-        } catch {}
-    }
-
-    /// @notice Let time pass so the mock Aave reserve accrues interest and redeems pay yield.
-    function accrueYield(uint256 secondsSeed) external {
-        vm.warp(block.timestamp + bound(secondsSeed, 1 hours, 30 days));
-        calls_accrueYield++;
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -251,7 +172,7 @@ contract SolvencyHandler is Test {
             token: _erc20(note.token),
             value: value
         });
-        Transaction memory txn = _unshieldTransaction(note, honest, bytes32(0));
+        Transaction memory txn = _unshieldTransaction(note, honest);
         txn.unshieldPreimage.npk = bytes32(uint256(uint160(recipient)) + k * SNARK_SCALAR_FIELD);
 
         if (_transact(txn)) {
@@ -275,7 +196,7 @@ contract SolvencyHandler is Test {
             token: _erc20(note.token),
             value: value
         });
-        Transaction memory txn = _unshieldTransaction(note, preimage, bytes32(0));
+        Transaction memory txn = _unshieldTransaction(note, preimage);
         if (aliasPool) {
             txn.unshieldPreimage.npk = bytes32(uint256(uint160(address(pool))) + SNARK_SCALAR_FIELD);
         }
@@ -293,7 +214,7 @@ contract SolvencyHandler is Test {
         if (!_haveSpent) return;
         bytes32[] memory commitments = new bytes32[](1);
         commitments[0] = keccak256(abi.encode("double", _nonce, splitSeed));
-        Transaction memory txn = _transaction(commitments, 1, UnshieldType.NONE, bytes32(0));
+        Transaction memory txn = _transaction(commitments, 1, UnshieldType.NONE);
         txn.nullifiers[0] = _lastNullifier;
         // Same tree as the original spend: the handler never fills a tree, so this is tree 0.
 
@@ -324,8 +245,7 @@ contract SolvencyHandler is Test {
     function _transaction(
         bytes32[] memory commitments,
         uint256 ciphertextCount,
-        UnshieldType unshield,
-        bytes32 adaptParams
+        UnshieldType unshield
     ) internal returns (Transaction memory txn) {
         bytes32[] memory nullifiers = new bytes32[](1);
         nullifiers[0] = keccak256(abi.encode("nullifier", _nonce++));
@@ -335,15 +255,13 @@ contract SolvencyHandler is Test {
         txn.boundParams.treeNumber = uint16(pool.treeNumber());
         txn.boundParams.unshield = unshield;
         txn.boundParams.chainID = uint64(block.chainid);
-        txn.boundParams.adaptParams = adaptParams;
         txn.boundParams.commitmentCiphertext = new CommitmentCiphertext[](ciphertextCount);
     }
 
     /// @dev Unshield of `preimage` from `note`; a change commitment is added when value remains.
     function _unshieldTransaction(
         Note memory note,
-        CommitmentPreimage memory preimage,
-        bytes32 adaptParams
+        CommitmentPreimage memory preimage
     ) internal returns (Transaction memory) {
         bool change = preimage.value < note.value;
         bytes32[] memory commitments = new bytes32[](change ? 2 : 1);
@@ -353,7 +271,7 @@ contract SolvencyHandler is Test {
             bytes32(uint256(uint160(preimage.token.tokenAddress))),
             bytes32(uint256(preimage.value))
         ]);
-        Transaction memory txn = _transaction(commitments, commitments.length - 1, UnshieldType.NORMAL, adaptParams);
+        Transaction memory txn = _transaction(commitments, commitments.length - 1, UnshieldType.NORMAL);
         txn.unshieldPreimage = preimage;
         return txn;
     }
@@ -367,24 +285,6 @@ contract SolvencyHandler is Test {
             if (notes[i].token == token) return (true, i);
         }
         return (false, 0);
-    }
-
-    function _emptyCiphertext() internal pure returns (ShieldCiphertext memory) {
-        return ShieldCiphertext({encryptedBundle: [bytes32(0), bytes32(0), bytes32(0)], shieldKey: bytes32(0)});
-    }
-
-    /// @dev NORMAL unshield of `value` from `note` to the yield adapter, bound to it via adaptContract.
-    function _adapterUnshield(Note memory note, uint120 value, bytes32 adaptParams)
-        internal
-        returns (Transaction memory txn)
-    {
-        CommitmentPreimage memory preimage = CommitmentPreimage({
-            npk: bytes32(uint256(uint160(address(adapter)))),
-            token: _erc20(note.token),
-            value: value
-        });
-        txn = _unshieldTransaction(note, preimage, adaptParams);
-        txn.boundParams.adaptContract = address(adapter);
     }
 
     function _transact(Transaction memory txn) internal returns (bool) {
@@ -414,7 +314,6 @@ contract PrivacyPoolSolvencyInvariantTest is Test, PoseidonLinker {
     PrivacyPool public pool;
     MockUSDCV2 public usdc;
     MockUSDCV2 public other;
-    ArmadaYieldVault public vault;
     SolvencyHandler public handler;
 
     function setUp() public {
@@ -436,21 +335,7 @@ contract PrivacyPoolSolvencyInvariantTest is Test, PoseidonLinker {
         PrivacyPoolProofBypass(address(pool)).setSkipProofVerification(true);
         pool.setShieldFee(50);
 
-        // Yield stack, wired as in production: the adapter is authorized in the registry the pool
-        // reads, so its re-shields are fee-exempt.
-        MockAaveSpoke spoke = new MockAaveSpoke();
-        usdc.addMinter(address(spoke));
-        spoke.addReserve(address(usdc), 500, true); // 5% APY, yield minted on withdrawal
-        vault = new ArmadaYieldVault(
-            address(spoke), 0, address(new ArmadaTreasuryGov(address(this))), "Armada Yield USDC", "ayUSDC"
-        );
-        MockAdapterRegistry registry = new MockAdapterRegistry();
-        ArmadaYieldAdapter adapter = new ArmadaYieldAdapter(address(usdc), address(vault), address(registry));
-        registry.setAuthorized(address(adapter), true);
-        adapter.setPrivacyPool(address(pool));
-        pool.setAdapterRegistry(address(registry));
-
-        handler = new SolvencyHandler(pool, usdc, other, adapter);
+        handler = new SolvencyHandler(pool, usdc, other);
         usdc.addMinter(address(handler));
         other.addMinter(address(handler));
         targetContract(address(handler));
@@ -462,12 +347,9 @@ contract PrivacyPoolSolvencyInvariantTest is Test, PoseidonLinker {
     ///      USDC for another token's note (OQ-9, #611) breaks this for USDC; that regression was
     ///      confirmed to fail this invariant. Equality (not just >=) also catches value stuck in the
     ///      pool with no note to spend it, e.g. a pool->pool unshield (#364).
-    ///      The ayUSDC leg covers yield: a lend must leave the pool holding exactly the shares it
-    ///      credited, and a redeem must bring back exactly the USDC it credited to the user and relayer.
     function invariant_poolCoversUnspentNotesPerToken() public view {
         assertEq(usdc.balanceOf(address(pool)), handler.ghostTotal(address(usdc)), "USDC notes not backed");
         assertEq(other.balanceOf(address(pool)), handler.ghostTotal(address(other)), "OTH notes not backed");
-        assertEq(vault.balanceOf(address(pool)), handler.ghostTotal(address(vault)), "ayUSDC notes not backed");
     }
 
     /// @notice No tampered transaction is ever accepted.
@@ -484,7 +366,6 @@ contract PrivacyPoolSolvencyInvariantTest is Test, PoseidonLinker {
         address r = handler.recipient();
         assertEq(usdc.balanceOf(r), handler.paidToRecipient(address(usdc)), "USDC recipient ledger");
         assertEq(other.balanceOf(r), handler.paidToRecipient(address(other)), "OTH recipient ledger");
-        assertEq(vault.balanceOf(r), handler.paidToRecipient(address(vault)), "ayUSDC recipient ledger");
     }
 
     /// @notice WHY: guards against a vacuous invariant — if the handler's actions all reverted, the
@@ -508,18 +389,6 @@ contract PrivacyPoolSolvencyInvariantTest is Test, PoseidonLinker {
         handler.tamperDoubleSpend(0);
         assertEq(handler.rejected_tampered(), 4, "tampered transactions rejected");
         assertEq(handler.tamperedAccepted(), 0, "no tampered transaction accepted");
-
-        // Yield: lend part of a USDC note, accrue interest, then redeem with and without a relayer fee.
-        handler.shield(0, 1_000e6);
-        handler.lend(handler.noteCount() - 1, 600e6);
-        assertEq(handler.calls_lend(), 1, "lend");
-        handler.accrueYield(30 days);
-        assertEq(handler.calls_accrueYield(), 1, "accrueYield");
-        handler.redeem(0, 100e6, 0);
-        handler.redeem(0, 100e6, 1e6);
-        assertEq(handler.calls_redeem(), 2, "redeem");
-        assertEq(handler.calls_redeemWithFee(), 1, "redeem with relayer fee");
-        assertGt(vault.balanceOf(address(pool)), 0, "pool holds ayUSDC for the unredeemed shares");
 
         invariant_poolCoversUnspentNotesPerToken();
         invariant_recipientPaidExactly();

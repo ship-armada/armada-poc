@@ -1,13 +1,13 @@
 # Armada
 
-**Privacy with shielded yield** — an in-house ZK shielded pool with DeFi yield integration. The pool is single-chain; the cross-chain (CCTP) design is archived at git tag `pre-launch-scope-cut` (see [`ARCHIVED.md`](ARCHIVED.md)).
+**Private USDC** — an in-house ZK shielded pool: shield, transfer privately, unshield. The pool is single-chain; the cross-chain (CCTP), fee-module and yield designs are archived at git tag `pre-launch-scope-cut` (see [`ARCHIVED.md`](ARCHIVED.md)).
 
 The project is transitioning from POC to production and ships in two launches:
 
 1. **Crowdfund + Governance** (near-term) — the token sale and on-chain governance stack. Apps live in `crowdfund-ui/` (committer, admin); see `specs/` for the governance, crowdfund, and operations specs.
-2. **Shielded Pool** (later) — the privacy pool, yield vault, and fee module. Deploys after the sale via governance proposals. The user app (shield/unshield/yield/payments) lives in its own repo: [ship-armada/armada-interface](https://github.com/ship-armada/armada-interface).
+2. **Shielded Pool** (later) — the privacy pool. The pool charges a flat shield fee on every shield; integrator fees and shielded protocol-fee notes come in K-4 (#683). Deploys after the sale via governance proposals. The user app (shield/unshield/payments) lives in its own repo: [ship-armada/armada-interface](https://github.com/ship-armada/armada-interface).
 
-This README covers the **local privacy-pool + shielded-yield demo**. For the crowdfund/governance apps and their deploy flows, see `CLAUDE.md`, `crowdfund-ui/`, and `specs/`.
+This README covers the **local privacy-pool demo**. For the crowdfund/governance apps and their deploy flows, see `CLAUDE.md`, `crowdfund-ui/`, and `specs/`.
 
 Mainnet launch runbooks live in `docs/`: [`ledger-deploy.md`](docs/ledger-deploy.md) (deploying with a Ledger), [`safe-launch-batches.md`](docs/safe-launch-batches.md) (launch-team seeds/invites and the security-council cancel from their Safes, via `npx hardhat cf-safe-batch` / `cf-safe-cancel`), and [`interrupted-launch-recovery.md`](docs/interrupted-launch-recovery.md).
 
@@ -41,7 +41,7 @@ npm run setup
 # 5. Start the Armada Relayer (HTTP fee API + CCTP relay)
 npm run armada-relayer
 
-# 6. The user app (shield/unshield/yield/payments) now lives in its own repo:
+# 6. The user app (shield/unshield/payments) lives in its own repo:
 #      https://github.com/ship-armada/armada-interface
 #    Clone it alongside this checkout and point it at these local deployments —
 #    set ARMADA_POC_DIR to this repo's path (see that repo's LOCAL_VS_DEPLOY.md).
@@ -64,8 +64,6 @@ Privacy flows using real ZK cryptography:
 | **Shield** | Deposit USDC on the hub → Create shielded commitment |
 | **Transfer** | Move value privately within the shielded pool (ZK proof) |
 | **Unshield** | ZK proof to withdraw → Receive USDC |
-| **Shielded Lend** | Deposit shielded USDC into yield vault → Receive shielded ayUSDC |
-| **Shielded Withdraw** | Redeem shielded ayUSDC → Receive shielded USDC + yield |
 
 ### Architecture
 
@@ -84,68 +82,14 @@ Hub Chain
 │           │                    │
 │     Transfer (private)         │
 │           │                    │
-│     ┌─────▼──────────────┐     │
-│     │ ArmadaYieldAdapter │     │
-│     └─────┬──────────────┘     │
-│           │                    │
-│  ┌────────▼─────────┐          │
-│  │ ArmadaYieldVault │          │
-│  │ (ayUSDC shares)  │          │
-│  └────────┬─────────┘          │
-│           │                    │
-│     MockAaveSpoke              │
-│     (Yield Source)             │
-│                                │
 │  User USDC ◀── Unshield ───────│
 │                                │
 └────────────────────────────────┘
 ```
 
-## Shielded Yield
+## Yield
 
-The POC includes a complete shielded yield system that allows users to earn yield on their shielded assets without revealing their identity or balance.
-
-### How It Works
-
-1. **Shielded Lend**: User's shielded USDC is atomically unshielded, deposited into the yield vault, and the resulting ayUSDC shares are shielded back - all in a single ZK-proven transaction.
-
-2. **Yield Accrual**: The ArmadaYieldVault is a non-rebasing ERC4626 vault. Share quantities stay constant while share value increases over time.
-
-3. **Shielded Withdraw**: User's shielded ayUSDC is atomically unshielded, redeemed from the vault, and the resulting USDC (principal + yield) is shielded back.
-
-4. **Fee Collection**: A 10% yield fee is collected on withdrawal and sent to the governance-controlled treasury (`ArmadaTreasuryGov`).
-
-### Cross-Contract Calls (ArmadaYieldAdapter)
-
-Shielded yield uses the MIT-licensed SDK's adapt pattern via `ArmadaYieldAdapter`:
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│              ArmadaYieldAdapter.lendAndShield / redeemAndShield  │
-│  1. Unshield tokens from PrivacyPool → Adapter receives          │
-│  2. Deposit/redeem on vault (USDC ↔ ayUSDC)                      │
-│  3. Shield resulting tokens back to user (proof-bound npk)       │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-The proof commits `adaptParams = hash(npk, encryptedBundle, shieldKey)`, so the adapter cannot deviate from the user's intended shield destination. This enables trustless DeFi interactions while maintaining privacy.
-
-### Yield Contracts
-
-| Contract | Description |
-|----------|-------------|
-| `ArmadaYieldVault` | ERC4626 vault wrapping Aave, issues non-rebasing ayUSDC shares |
-| `ArmadaYieldAdapter` | Trustless bridge: unshield → deposit/redeem → shield (adaptParams binds destination) |
-| `ArmadaTreasuryGov` | Governance-controlled treasury (in `contracts/governance/`) — receives 10% yield fees |
-| `MockAaveSpoke` | Simulated Aave V4 spoke for local testing |
-
-### Real-Time Yield Display
-
-The frontend dynamically updates yield values using a hybrid approach:
-- **Polling**: Exchange rate fetched every 30 seconds
-- **Event-driven**: Immediate refresh on vault Deposit/Withdraw events
-
-This ensures the dashboard shows accurate yield even though yield accrues passively without on-chain events for individual users.
+Yield is not part of the launch product; Nitro takes that role later. The yield vault and adapter design is archived at git tag `pre-launch-scope-cut` (see [`ARCHIVED.md`](ARCHIVED.md)).
 
 ## NPM Scripts
 
@@ -177,12 +121,7 @@ poc/
 │   ├── privacy-pool/       # Hub chain shielded pool
 │   │   ├── PrivacyPool.sol
 │   │   └── modules/        # Modular pool components
-│   ├── yield/              # Yield vault contracts
-│   │   ├── ArmadaYieldVault.sol
-│   │   ├── ArmadaYieldAdapter.sol
-│   │   └── MockAaveSpoke.sol
 │   ├── governance/         # Governance, treasury, crowdfund, revenue contracts
-│   ├── fees/               # ArmadaFeeModule (volume tiers, integrators)
 │   ├── cctp/MockUSDCV2.sol # Local USDC mock (EIP-2612 permit)
 │   └── Faucet.sol          # Test token faucet
 ├── crowdfund-ui/           # Crowdfund committer + admin apps (Launch 1)
@@ -213,15 +152,6 @@ poc/
 **Frontend shows "Error Loading Stats"**
 - Chains may not be running - start with `npm run chains`
 - Contracts may not be deployed - run `npm run setup`
-
-**Shielded lend/withdraw fails**
-- Ensure you have shielded USDC (for lend) or shielded ayUSDC (for withdraw)
-- Check browser console for detailed error messages
-- Verify ArmadaYieldAdapter is deployed: check Debug page for contract addresses
-
-**Yield not updating**
-- The dashboard polls every 30 seconds; wait or trigger a vault event
-- Lock/unlock the shielded wallet to force a balance refresh
 
 **Fresh start**
 ```bash

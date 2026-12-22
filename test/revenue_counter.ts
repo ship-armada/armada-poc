@@ -186,7 +186,7 @@ describe("RevenueCounter", function () {
         .withArgs(ethers.parseUnits("50000", 18), 0);
     });
 
-    // WHY: audit-18 — the live ArmadaFeeModule is monotonic by construction,
+    // WHY: audit-18 — a well-behaved fee collector is monotonic by construction,
     // but the contract still subtracts unguarded. A regressed collector
     // (replacement implementation, storage corruption) would brick all
     // permissionless syncs via 0.8.x underflow revert. The saturating-delta

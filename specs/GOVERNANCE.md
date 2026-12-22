@@ -337,7 +337,7 @@ Most reusable governance parameters listed above are themselves governable — l
 | **Adapters** | Authorize new adapter (loosening — grants protocol access) | Extended |
 | **Adapters** | Deauthorize / fully deauthorize adapter (tightening — revokes access) | Standard |
 | **Upgrades** | Governor contract upgrade (UUPS, governance-gated) | Extended |
-| **Upgrades** | Fee module upgrade (UUPS, governance-gated) | Extended |
+| **Upgrades** | Fee module upgrade (UUPS, governance-gated; no fee module is deployed, see §Contract Upgrade Scope) | Extended |
 | **Upgrades** | Revenue counter upgrade (UUPS, governance-gated) | Extended |
 | **Revenue** | Non-stablecoin revenue attestation (`addRevenue` increment, routine; `attestRevenue` SET, confirmed-error correction) | Standard |
 | **Revenue** | Expand qualifying revenue definition | Extended |
@@ -563,8 +563,8 @@ Early network tokens unlock based on cumulative protocol fee revenue.
 **No time-based fallback.** If revenue never reaches $1M, tokens never fully unlock.
 
 **What counts as revenue:**
-- Shield fees paid in USDC, recognized through the fee-collector / RevenueCounter path (permissionless sync — see §Revenue Counter Mechanism). The fee collector records only USDC shield fees (issue #605).
-- Yield fees (USDC) recognized through the same fee-collector / RevenueCounter path
+- Shield fees paid in USDC, recognized through the fee-collector / RevenueCounter path (permissionless sync — see §Revenue Counter Mechanism). No fee collector is wired at deploy; K-4 (#683) makes the pool the collector.
+- Yield fees (USDC) recognized through the same fee-collector / RevenueCounter path. No yield vault is deployed: yield is a post-launch concern (Nitro takes that role), and the vault design is archived (see `ARCHIVED.md`).
 - Fees in any other token (ETH, other stablecoins, etc.) require a governance proposal to attest the USD value at time of receipt and credit it to the RevenueCounter — avoids oracle dependencies while keeping the counter honest
 
 Governance can expand the definition of qualifying revenue via extended proposal (see §Revenue Counter Mechanism).
@@ -610,8 +610,8 @@ Emitted on every update — `syncStablecoinRevenue()`, `addRevenue()`, and `atte
 **See `FEE_STRUCTURE.md` for canonical fee specification** — shield fees, yield fees, volume tiers, integrator terms, custom terms, on-chain queries, and events.
 
 Summary (non-authoritative — `FEE_STRUCTURE.md` takes precedence):
-- Shield (deposit): Armada take (40–50 bps, volume-tiered) + integrator fee (self-set + bonus)
-- Yield redemption: 15% of yield to treasury
+- Shield (deposit): the pool's flat shield fee (50 bps at deploy, capped at 10%) to the treasury; integrator fees and shielded protocol-fee notes come in K-4 (#683)
+- Yield redemption: none at launch, since no yield vault is deployed. The archived vault charged 15% of yield to the treasury; the deployed governor still classifies its setter `setYieldFeeBps` (and the fee module's `setYieldFee`) as Extended.
 - All other operations (shielded transfer, swap, lend, unshield): free
 - Fee increases require an extended governance proposal; fee decreases require a standard proposal — steward has no discretion over fee rates in either direction
 
@@ -847,15 +847,15 @@ If governance submits a new loosening change while a previous one is still pendi
 | Contract | Upgradeable? | Mechanism | Why |
 |---|---|---|---|
 | **ARM token** | No | — | Trust bedrock. All invariants are unconditional. See ARM_TOKEN.md §9. |
-| **Treasury** | No (at launch) — UUPS planned post-launch | Currently controlled by governor/timelock only via `onlyOwner` setters; logic is non-upgradeable until the post-launch UUPS migration ships. | All outflows require governance proposal execution (standard or steward channel), subject to treasury outflow limits. The treasury address is immutable in all contracts that reference it (fee module, yield vault, crowdfund, wind-down contract). The wind-down contract has pre-authorized sweep authority. The treasury cannot delegate ARM (token-enforced: `delegate()` reverts for treasury address). The treasury contract is itself owned by the timelock. |
+| **Treasury** | No (at launch) — UUPS planned post-launch | Currently controlled by governor/timelock only via `onlyOwner` setters; logic is non-upgradeable until the post-launch UUPS migration ships. | All outflows require governance proposal execution (standard or steward channel), subject to treasury outflow limits. The treasury address is immutable in all contracts that reference it (privacy pool, crowdfund, wind-down contract). The wind-down contract has pre-authorized sweep authority. The treasury cannot delegate ARM (token-enforced: `delegate()` reverts for treasury address). The treasury contract is itself owned by the timelock. |
 | **Crowdfund contract** | No | — | Non-upgradeable. All parameters are constructor-set. Post-finalization, all privileged functions are permanently inactive. See CROWDFUND.md. |
 | **Redemption contract** | No | — | Permissionless post-wind-down. Four excluded addresses hardcoded in constructor (treasury, revenue-lock, crowdfund, redemption). No admin, no governance interaction. |
 | **Revenue-lock contract** | No | — | Beneficiaries must trust the milestone schedule and release logic cannot change. |
 | **Wind-down contract** | No | — | Trigger conditions must be deterministic and immutable. Has pre-authorized authority to: sweep non-ARM treasury assets to redemption contract (permissionless per-token), call `setTransferable(true)`, and set `windDownActive` flag on pause contract. Parameters (threshold, deadline) are governable, but the trigger mechanism itself cannot be replaced. |
 | **Governor** | Yes | UUPS, governance-gated via timelock | Must be extensible — new proposal types, bond mechanics, steward logic. Extended proposal required. |
-| **Fee module** | Yes | UUPS, governance-gated via timelock | Fee tiers, integrator terms, yield fee rates. New fee types as protocol evolves. Extended proposal required. |
-| **Revenue counter** | Yes | UUPS, governance-gated via timelock | Interface is fixed (`recognizedRevenueUsd() returns uint256`). Implementation can be upgraded to handle new revenue types. The immutable revenue-lock contract reads the proxy address. **Note:** if the fee module is replaced (new proxy address), the RevenueCounter implementation must be upgraded to point at the new fee-collector — these upgrades must be coordinated. |
-| **Adapters** (CCTP, Aave, future) | Not upgradeable — additive registry | Governor maintains authorized adapter registry | New adapters are deployed as independent contracts and authorized via governance proposal. Old adapters can be deauthorized or set to withdraw-only. Each adapter is independently auditable. See §Adapter Registry. |
+| **Fee module** | — (none deployed) | — | No fee module is deployed: the pool charges its flat shield fee, and K-4 (#683) adds integrator fees and shielded protocol-fee notes. The archived design (UUPS, governance-gated via timelock; fee tiers, integrator terms, yield fee rates) is at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`). The deployed governor still classifies its setters (`setBaseArmadaTake`, `addTier`, `setTier`, `removeTier`, `setYieldFee`, `setIntegratorTerms`) as Extended. |
+| **Revenue counter** | Yes | UUPS, governance-gated via timelock | Interface is fixed (`recognizedRevenueUsd() returns uint256`). Implementation can be upgraded to handle new revenue types. The immutable revenue-lock contract reads the proxy address. **Note:** RevenueCounter reads its stablecoin revenue from an `IFeeCollector` set by `setFeeCollector` (Extended). No fee collector is wired at deploy; K-4 (#683) makes the pool the collector. |
+| **Adapters** (CCTP, Aave, future) | Not upgradeable — additive registry | Governor maintains authorized adapter registry | New adapters are deployed as independent contracts and authorized via governance proposal. Old adapters can be deauthorized or set to withdraw-only. Each adapter is independently auditable. No adapter is deployed and the pool grants adapters no privilege; see §Adapter Registry. |
 | **Shielded pool** (Railgun) | No | — | Core privacy infrastructure. Immutable. |
 
 ### Governance-critical upgrade lifecycle (future governor upgrade — not implemented at launch)
@@ -917,6 +917,8 @@ Total: ~60 days minimum from first proposal to upgrade
 This is deliberately slow. Governance-critical upgrades should be the hardest action in the system to execute.
 
 ### Adapter Registry
+
+> **Launch status.** The armada-2 `AdapterRegistry` is deployed and governed as below, but no adapter is deployed and no current contract reads the registry: every shield pays the pool's flat shield fee. The yield adapter it was built for is archived (see `ARCHIVED.md`).
 
 The governor maintains a registry of authorized adapter addresses. Adapters interact with the shielded pool and external protocols (Aave, CCTP, future yield sources, future relayer infrastructure).
 

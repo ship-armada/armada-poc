@@ -1,0 +1,153 @@
+{
+  "id": "v2-shield-flat-fee",
+  "category": "shield",
+  "description": "BOB shields 20 USDC: the flat 50 bps shield fee (0.1 USDC) goes to the treasury and the note carries the rest. No caller is fee-exempt.",
+  "specRefs": [
+    "§7.1",
+    "§7.3"
+  ],
+  "proofsBypassed": false,
+  "dependsOn": [],
+  "setup": [
+    "MockUSDCV2 mints (ALICE 10_000, BOB 1_000, CAROL 1_000 USDC) + max approvals to POOL",
+    "MaliciousReentrantToken mint(ALICE, 100) + approve(POOL, max)",
+    "Genesis mocks: MockShieldPauseController, MaliciousReentrantToken (deploy order is load-bearing for address determinism)"
+  ],
+  "requiresImpersonation": null,
+  "setupTxs": [],
+  "tx": {
+    "from": "BOB",
+    "fromAddress": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    "to": "POOL",
+    "toAddress": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
+    "calldata": "0xcd6a3d7f0000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000012458d9079bb1f4db78c931f374c9f160108fafb342eefd3871bc98328eeda8fe00000000000000000000000000000000000000000000000000000000000000000000000000000000000000005fbdb2315678afecb367f032d93f642f64180aa300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001312d008415d33201bddf6ea16d81865b388bab4b56fad2998ab1c68aafcff4da635f02613f471040b879aa22b0c558bed332440c15a6997a7121005935f718a457358d491e9804cc4cd56083420c40c59192202e7540a13bf037920517de4622ec1d87a7bfc5553e1326aa744a60d82fb8560483c4396260f0cb6b947d8d2e05135a0b",
+    "value": "0x0",
+    "decodedCall": {
+      "function": "shield",
+      "args": {
+        "requests": [
+          {
+            "preimage": {
+              "npk": "0x2458d9079bb1f4db78c931f374c9f160108fafb342eefd3871bc98328eeda8fe",
+              "token": {
+                "tokenType": 0,
+                "tokenAddress": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+                "tokenSubID": 0
+              },
+              "value": "0x1312d00"
+            },
+            "ciphertext": {
+              "encryptedBundle": [
+                "0x8415d33201bddf6ea16d81865b388bab4b56fad2998ab1c68aafcff4da635f02",
+                "0x613f471040b879aa22b0c558bed332440c15a6997a7121005935f718a457358d",
+                "0x491e9804cc4cd56083420c40c59192202e7540a13bf037920517de4622ec1d87"
+              ],
+              "shieldKey": "0xa7bfc5553e1326aa744a60d82fb8560483c4396260f0cb6b947d8d2e05135a0b"
+            }
+          }
+        ],
+        "integrator": "0x0000000000000000000000000000000000000000"
+      }
+    }
+  },
+  "preState": {
+    "pool.treeNumber": "0x0",
+    "pool.nextLeafIndex": "0x0",
+    "pool.merkleRoot": "0x14fceeac99eb8419a2796d1958fc2050d489bf5a3eb170ef16a667060344ba90",
+    "pool.lastEventBlock": "0x0",
+    "usdc.balanceOf[POOL]": "0x0",
+    "usdc.balanceOf[ALICE]": "0x2540be400",
+    "usdc.balanceOf[BOB]": "0x3b9aca00",
+    "usdc.balanceOf[CAROL]": "0x3b9aca00",
+    "usdc.balanceOf[TREASURY]": "0x0",
+    "usdc.balanceOf[DEPLOYER]": "0x0"
+  },
+  "result": {
+    "status": 1,
+    "txHash": "0xb79bb15b5762fc5a571415b53df58128fd9cd52a6f8bf9bb4a25647cd16bfca2",
+    "blockNumber": 69,
+    "gasUsed": "0xd252c",
+    "returnData": null,
+    "revert": null,
+    "events": [
+      {
+        "logIndex": 0,
+        "address": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+        "topics": [
+          "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+          "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+          "0x000000000000000000000000322813fd9a801c5507c9de605d63cea4f2ce6c44"
+        ],
+        "data": "0x00000000000000000000000000000000000000000000000000000000012fa660",
+        "decoded": {
+          "name": "Transfer",
+          "args": {
+            "from": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "to": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
+            "value": "0x12fa660"
+          }
+        }
+      },
+      {
+        "logIndex": 1,
+        "address": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+        "topics": [
+          "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+          "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+          "0x000000000000000000000000cf7ed3acca5a467e9e704c703e8d87f634fb0fc9"
+        ],
+        "data": "0x00000000000000000000000000000000000000000000000000000000000186a0",
+        "decoded": {
+          "name": "Transfer",
+          "args": {
+            "from": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "to": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
+            "value": "0x186a0"
+          }
+        }
+      },
+      {
+        "logIndex": 2,
+        "address": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
+        "topics": [
+          "0x3a5b9dc26075a3801a6ddccf95fec485bb7500a91b44cec1add984c21ee6db3b"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a00000000000000000000000000000000000000000000000000000000000000160000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000012458d9079bb1f4db78c931f374c9f160108fafb342eefd3871bc98328eeda8fe00000000000000000000000000000000000000000000000000000000000000000000000000000000000000005fbdb2315678afecb367f032d93f642f64180aa3000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000012fa66000000000000000000000000000000000000000000000000000000000000000018415d33201bddf6ea16d81865b388bab4b56fad2998ab1c68aafcff4da635f02613f471040b879aa22b0c558bed332440c15a6997a7121005935f718a457358d491e9804cc4cd56083420c40c59192202e7540a13bf037920517de4622ec1d87a7bfc5553e1326aa744a60d82fb8560483c4396260f0cb6b947d8d2e05135a0b000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000186a0"
+      }
+    ]
+  },
+  "postState": {
+    "pool.treeNumber": "0x0",
+    "pool.nextLeafIndex": "0x1",
+    "pool.merkleRoot": "0x2e626f587829ae78686ef42125a8e9d69484bf7ca46056e7ebb1183eb2153404",
+    "pool.lastEventBlock": "0x45",
+    "usdc.balanceOf[POOL]": "0x12fa660",
+    "usdc.balanceOf[ALICE]": "0x2540be400",
+    "usdc.balanceOf[BOB]": "0x3a699d00",
+    "usdc.balanceOf[CAROL]": "0x3b9aca00",
+    "usdc.balanceOf[TREASURY]": "0x186a0",
+    "usdc.balanceOf[DEPLOYER]": "0x0"
+  },
+  "context": {
+    "chainId": 31337,
+    "network": "local fixturenet (Anvil, hub chain only)",
+    "deployments": {
+      "privacyPool": "deployments/privacy-pool-hub.json",
+      "cctp": "deployments/hub-v3.json",
+      "governance": "deployments/governance-hub.json"
+    },
+    "addressBook": {
+      "DEPLOYER": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "ALICE": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "BOB": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      "CAROL": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      "TREASURY": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
+      "POOL": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
+      "VERIFIER_MODULE": "0xc6e7DF5E7b4f2A278906862b61205850344D4e7d",
+      "USDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      "MOCK_PAUSE": "0x5eb3Bc0a489C5A8288765d2336659EbCA68FCd00",
+      "MALICIOUS_TOKEN": "0x36C02dA8a0983159322a80FFE9F24b1acfF8B570"
+    }
+  },
+  "capturedAt": "2026-12-21T22:09:01.656Z"
+}

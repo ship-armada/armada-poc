@@ -19,7 +19,8 @@ interface IArmadaPoolTypes {
 
     /// @notice How a transaction's last commitment exits the pool.
     /// @dev NONE: no unshield. NORMAL: pay `address(uint160(unshieldPreimage.npk))`.
-    ///      REDIRECT: the hash check binds the output to the submitting caller.
+    ///      REDIRECT: unsupported; any transaction using it reverts (as in PoolSol). Kept so the
+    ///      enum's ABI values stay as they are.
     enum UnshieldType {
         NONE,
         NORMAL,
@@ -94,7 +95,7 @@ interface IArmadaPoolTypes {
         bytes memo;
     }
 
-    /// @notice The seven BoundParams fields the proof binds.
+    /// @notice The seven BoundParams fields the proof binds (the argument of `hashBoundParams`).
     /// @dev The proof's second public input is
     ///      `uint256(keccak256(abi.encode(BoundParamsCore))) % SNARK_SCALAR_FIELD`. Its encoding is
     ///      byte-identical to the current pool's 7-field BoundParams, so circuits are unchanged.
@@ -113,7 +114,8 @@ interface IArmadaPoolTypes {
     ///      `ownerField`: zero on `transact`; on `transactOwned` it is the owning address,
     ///      `bytes32(uint256(uint160(owner)))`, and it is the owned proof's last public input.
     ///      `publicOutputs`: disclosed output preimages, empty or index-aligned with `commitments`;
-    ///      each non-empty entry must hash to its commitment and is recorded (`preimageOf`).
+    ///      an entry with `npk == 0` is not disclosed; any other must hash to its commitment and is
+    ///      recorded (`preimageOf`).
     ///      Neither of the last two fields is part of the BoundParams hash.
     struct BoundParams {
         uint16 treeNumber;

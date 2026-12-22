@@ -4,7 +4,7 @@ The published external interface of the Armada launch privacy pool (#680, roadma
 selective-disclosure checker and the Nitro adjudicator build against this package. The pool contracts are brought to
 it by K-4 (fee notes), K-7 (owned path), K-8 (keys in contract code) and K-9 (BLS12-381).
 
-**Status: draft (`0.1.0-draft.1`).** The current `PrivacyPool` does **not** implement this interface yet. Items still
+**Status: draft (`0.1.0-draft.2`).** The current `PrivacyPool` does **not** implement this interface yet. Items still
 open with the Nitro lane are marked **P-1 open** (#679); until answered they follow AFDudley's reference pool
 (PoolSol). Every change is announced on #680 and recorded in the changelog below.
 
@@ -16,12 +16,14 @@ open with the Nitro lane are marked **P-1 open** (#679); until answered they fol
 | `abi/*.json` | JSON ABIs (generated) |
 | `src/generated/*.abi.ts` | The ABIs `as const`, plus human-readable fragments for ethers v6 (generated) |
 | `src/generated/*.selectors.ts` | Function selectors and event topics, keyed by signature (generated) |
-| `src/generated/types.ts` | TypeScript struct types (generated; integers are `bigint`, addresses and bytes hex strings) |
-| `src/enums.ts` | `TokenType`, `UnshieldType` (hand-written: ABIs carry no enum member names) |
+| `src/generated/types.ts` | TypeScript struct types (generated; integers are `bigint`, addresses and bytes hex strings, fixed-size arrays tuples) |
+| `src/generated/index.ts` | Re-exports every generated module (generated) |
+| `src/enums.ts` | `TokenType`, `UnshieldType` as `bigint` constants, matching how ethers v6 decodes `uint8` (hand-written: ABIs carry no enum member names) |
 
 Regenerate after any change to the Solidity interfaces: `npx hardhat compile && npx ts-node scripts/pool-interface/generate.ts`.
-`test/pool_interface.ts` fails in CI if this package is stale; `test-foundry/ArmadaPoolInterface.t.sol` pins the
-selectors on the Solidity side.
+`abi/` and `src/generated/` belong to the generator: it removes files it no longer produces. `test/pool_interface.ts`
+fails in CI if this package is stale (including leftover files); `test-foundry/ArmadaPoolInterface.t.sol` pins the
+selectors on the Solidity side, against the current pool's where it has the function.
 
 ## The pool at launch
 
@@ -52,34 +54,53 @@ selectors on the Solidity side.
 `boundParamsHash = uint256(keccak256(abi.encode(BoundParamsCore))) % r`, over the **first seven** `BoundParams`
 fields only (`IArmadaPoolTypes.BoundParamsCore`). `ownerField` and `publicOutputs` are not hashed. The encoding is
 byte-identical to today's 7-field `BoundParams`, so circuits and proving code compute it as before.
+`hashBoundParams(BoundParamsCore)` returns it on-chain (same selector as the current `VerifierModule.hashBoundParams`),
+and is how `BoundParamsCore` reaches the ABI and `types.ts`.
 
 ### `shield(requests, integrator, integratorBps)`
 
 Per request with value `v`:
 
 1. Protocol fee `p = floor(v * shieldFee / 10000)`; the caller's note commits `v − p`.
-2. If `p > 0`, a **fee note** is minted: value `p`, same token, `npk = Poseidon(feeNoteOwner, feeNonce)` with
+2. Integrator fee `i = floor(v * integratorBps / 10000)`, paid to `integrator` as a plain transfer **on top of** `v`,
+   with an `IntegratorFee` event (linked to the caller's note) whenever `i > 0`, even if `p` is 0.
+   `integratorBps ≤ MAX_INTEGRATOR_BPS` (500); `integrator == address(0)` requires `integratorBps == 0`.
+3. The pool pulls exactly `v` (balance-delta checked: fee-on-transfer tokens revert) and the caller also transfers `i`.
+
+Per token in the call (in order of first appearance), when the requests' `p` sum to more than zero:
+
+1. One **fee note** is minted: value the sum, same token, `npk = Poseidon(feeNoteOwner, feeNonce)` with
    `feeNoteOwner` (the timelock) as a field element and `feeNonce` a single public counter per pool (across tokens),
    which then increments. Anyone can rebuild the witness. Its preimage is recorded (`preimageOf`,
    `PreimageRecorded`) and its leaf position recorded.
-3. Integrator fee `i = floor(v * integratorBps / 10000)`, paid to `integrator` as a plain transfer **on top of** `v`.
-   `integratorBps ≤ MAX_INTEGRATOR_BPS` (500); `integrator == address(0)` requires `integratorBps == 0`.
-4. The pool pulls exactly `v` (balance-delta checked: fee-on-transfer tokens revert) and the caller also transfers `i`.
-5. When the token is `usdc`, `p` is added to `cumulativeFeesCollected()` (`IFeeCollector`, read by armada-2's
+2. When the token is `usdc`, the sum is added to `cumulativeFeesCollected()` (`IFeeCollector`, read by armada-2's
    RevenueCounter). Non-USDC fee notes aren't counted; governance credits them with `addRevenue`.
 
-Events per call: `Shield` for the caller's notes (`fees[i] = p`), then, if any fee note was minted, a second `Shield`
-for the fee notes (inserted right after; fees and ciphertexts zero), a `PreimageRecorded` and a `ShieldFeeNote` per
-fee note (`ShieldFeeNote.shieldCommitment` links it to the caller's note).
+One fee note per token, not per request, keeps a batch to one extra leaf per token and keeps fee releases (up to 8
+notes per owned transaction) short. The caller's notes get a recorded leaf position but no recorded preimage (it is
+in the `Shield` event); a commitment already in the pool reverts (see [Commitment uniqueness](#commitment-uniqueness)).
+
+Events per call: `Shield` for the caller's notes (`fees[i] = p`, which links each note to its share), an
+`IntegratorFee` per note with `i > 0`, then, if any fee note was minted, a second `Shield` for the fee notes (inserted
+right after; fees and ciphertexts zero), a `PreimageRecorded` and a `ShieldFeeNote` per fee note.
+
+Fee notes carry zero ciphertexts, which no wallet can decrypt. Scanners skip them but must still insert their
+commitments, or their Merkle tree falls out of step with the pool's; that's why fee notes are in a `Shield` event
+rather than one of their own. The stock Railgun engine already tolerates this (an invalid shield key yields no
+shared key, and the note is treated as not addressed to the wallet); `@armada/sdk` should be checked to match.
 
 ### `transact` (plain)
 
 - `ownerField` must be zero.
-- `publicOutputs`: empty, or index-aligned with `commitments`. Each non-empty entry must hash to its commitment and is
-  recorded (`preimageOf`, `PreimageRecorded`). Used for voluntary on-chain disclosure.
-- Unshields: NORMAL pays `address(uint160(npk))`; REDIRECT binds the output to the caller. The last commitment must
-  equal the hash of `unshieldPreimage`. Unshields are free (`Unshield.fee == 0`). Paying the pool itself reverts.
+- `publicOutputs`: empty, or index-aligned with `commitments`. An entry with `npk == 0` is not disclosed; any other
+  must hash to its commitment and is recorded (`preimageOf`, `PreimageRecorded`). Used for voluntary on-chain
+  disclosure.
+- Unshields: NORMAL pays `address(uint160(npk))`. REDIRECT is unsupported and reverts, as in PoolSol (it served the
+  removed cross-chain path; the enum value stays for the ABI). The last commitment must equal the hash of
+  `unshieldPreimage`. Unshields are free (`Unshield.fee == 0`). Paying the pool itself reverts.
 - The ciphertext count equals the number of commitments, excluding the unshield output.
+- Every inserted commitment's leaf position is recorded; one already in the pool reverts
+  ([Commitment uniqueness](#commitment-uniqueness)).
 - Returns no data. One `Transact` event per batch (pre-insertion position; unshield outputs excluded), one
   `Nullified` per transaction.
 
@@ -91,17 +112,32 @@ fee note (`ShieldFeeNote.shieldCommitment` links it to the caller's note).
 - No unshield, **except a fee release**: `msg.sender == feeNoteOwner` (the timelock) and the unshield recipient is
   `treasury`. This is how governance releases screened fee notes (up to 8 per transaction) to the treasury. No
   circuit change: unshield is a contract-level check and owned outputs are generic.
-- Duplicate commitments revert (**P-1 open**). Ciphertext rule (**P-1 open**; draft: as on the plain path).
+- A commitment already in the pool, or repeated in the batch, reverts ([Commitment uniqueness](#commitment-uniqueness)).
+- No ciphertext-count rule, as in PoolSol: every output is disclosed and `TransactOwned` carries no ciphertexts, so
+  `commitmentCiphertext` only enters the BoundParams hash. (`@armada/sdk` pads one placeholder per output anyway.)
 - Returns no data. One `TransactOwned` per batch, one `Nullified` per transaction.
 
 ### Disclosure and owned-note views
 
 - `preimageOf(commitment)`: the recorded preimage, all-zero if none.
-- `leafPositionOf(commitment)`: `(treeNumber, startPosition)`; reverts if unrecorded. **P-1 open:** record every
-  leaf (PoolSol; ~20k gas per commitment) or only disclosed outputs, packed into one slot.
+- `leafPositionOf(commitment)`: `(treeNumber, startPosition)`; reverts if unrecorded.
 - `ownedNullifierOf(owner, commitment)`: the nullifier an owner spends; reverts if unrecorded. **P-1 open:** PoolSol's
   `Poseidon(uint160(owner), startPosition)` leaves out the tree number, so the same owner's notes at the same index
-  in two trees would share a nullifier. This must be settled before K-7.
+  in two trees would share a nullifier. This must be settled before K-7: the fix is either the tree number in the
+  owned nullifier (a circuit change) or a tree check on the adjudicator side.
+
+### Commitment uniqueness
+
+As in PoolSol, every inserted leaf (shield notes, fee notes, plain and owned outputs) gets a recorded leaf position,
+and inserting a commitment that is already recorded reverts on every path. Each commitment therefore has exactly one
+position and one owned nullifier; the adjudicator's owned-spend checks rely on that.
+
+- The cost is liveness, not safety: a copy of a pending output that lands first makes the original revert. Resubmit
+  with a fresh random (or through a private mempool).
+- Storage: a position for every leaf, as PoolSol does. **P-1 open:** record positions only for disclosed outputs and
+  fee notes (the only leaves the adjudicator reads), keeping the duplicate rule over that set, to save the storage on
+  every shield and private output. Preimages are already recorded only for disclosed outputs and fee notes (PoolSol
+  also records shield notes'; theirs are in the `Shield` event).
 
 ### Gasless shield (`IArmadaGaslessShield`)
 
@@ -140,20 +176,33 @@ Reverts are `require` strings (no custom errors). Existing, kept:
 
 Added by K-4 / K-7 (wording may change until those land): integrator fee above the cap, integrator fee without an
 integrator, `ownerField` set on `transact`, `ownerField` not the caller on `transactOwned`, an output not disclosed
-or not matching its commitment, an owned unshield that isn't a timelock-to-treasury fee release, a duplicate
-commitment, an unrecorded commitment in `leafPositionOf` / `ownedNullifierOf`, an unregistered owned shape.
+or not matching its commitment, a REDIRECT unshield, an owned unshield that isn't a timelock-to-treasury fee
+release, a duplicate commitment, an unrecorded commitment in `leafPositionOf` / `ownedNullifierOf`, an unregistered
+owned shape.
 
 ## Consumers
 
 | Lane | Work | Uses |
 |---|---|---|
-| SDK | S-3 (new pool interface), S-5 (Nitro owned path) | ABI, types, BoundParams hashing, fee-note derivation |
+| SDK | S-3 (new pool interface), S-5 (Nitro owned path) | ABI, types, BoundParams hashing (`BoundParamsCore`, `hashBoundParams`), fee-note derivation, skipping fee-note ciphertexts |
 | Relayer | R-2 | `transact` / gasless ABI, revert strings |
 | App | I-3 | ABI, events |
 | Adjudicator | N-1 (BLS regeneration) | the four selectors, struct layout |
 | Disclosure | D-2 | events, `preimageOf`, `leafPositionOf` |
 
 ## Changelog
+
+- **0.1.0-draft.2** (2026-12-22): review fixes.
+  - **Breaking:** `ShieldFeeNote` is now `(feeNonce, feeCommitment, token indexed, protocolFee)`, one per token per
+    call (fee notes aggregate a call's per-request fees); the integrator fields moved to a new `IntegratorFee` event,
+    emitted whenever an integrator fee is paid.
+  - Added `hashBoundParams(BoundParamsCore)`, which publishes `BoundParamsCore` in the ABI and `types.ts`.
+  - Commitment uniqueness spelled out (PoolSol's rule): every leaf's position is recorded and a commitment already in
+    the pool reverts on every path. Recording only disclosed outputs and fee notes is listed as a P-1 question.
+  - REDIRECT unshields revert, as in PoolSol (the enum value stays). `transactOwned` has no ciphertext-count rule, as
+    in PoolSol (closes P-1 item 3). A `publicOutputs` entry with `npk == 0` is defined as "not disclosed".
+  - **Breaking (TS):** enum constants are `bigint`; fixed-size arrays are tuple types; `src/generated/index.ts`
+    re-exports the generated modules; generated files carry ABOUTME headers.
 
 - **0.1.0-draft.1** (2026-12-22): first draft for review. PoolSol layout (9-field `BoundParams`, 6-field
   `Transaction`) on BLS12-381 points; shielded fee notes owned by the timelock; `integratorBps`; owned views; key

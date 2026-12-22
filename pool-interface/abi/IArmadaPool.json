@@ -16,6 +16,37 @@
     "anonymous": false,
     "inputs": [
       {
+        "indexed": true,
+        "internalType": "address",
+        "name": "integrator",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "token",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "shieldCommitment",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "IntegratorFee",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
         "indexed": false,
         "internalType": "uint16",
         "name": "treeNumber",
@@ -195,12 +226,6 @@
       },
       {
         "indexed": true,
-        "internalType": "bytes32",
-        "name": "shieldCommitment",
-        "type": "bytes32"
-      },
-      {
-        "indexed": true,
         "internalType": "address",
         "name": "token",
         "type": "address"
@@ -209,18 +234,6 @@
         "indexed": false,
         "internalType": "uint256",
         "name": "protocolFee",
-        "type": "uint256"
-      },
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "integrator",
-        "type": "address"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint256",
-        "name": "integratorFee",
         "type": "uint256"
       }
     ],
@@ -686,6 +699,89 @@
       }
     ],
     "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint16",
+            "name": "treeNumber",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint72",
+            "name": "minGasPrice",
+            "type": "uint72"
+          },
+          {
+            "internalType": "enum IArmadaPoolTypes.UnshieldType",
+            "name": "unshield",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint64",
+            "name": "chainID",
+            "type": "uint64"
+          },
+          {
+            "internalType": "address",
+            "name": "adaptContract",
+            "type": "address"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "adaptParams",
+            "type": "bytes32"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes32[4]",
+                "name": "ciphertext",
+                "type": "bytes32[4]"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "blindedSenderViewingKey",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "blindedReceiverViewingKey",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes",
+                "name": "annotationData",
+                "type": "bytes"
+              },
+              {
+                "internalType": "bytes",
+                "name": "memo",
+                "type": "bytes"
+              }
+            ],
+            "internalType": "struct IArmadaPoolTypes.CommitmentCiphertext[]",
+            "name": "commitmentCiphertext",
+            "type": "tuple[]"
+          }
+        ],
+        "internalType": "struct IArmadaPoolTypes.BoundParamsCore",
+        "name": "core",
+        "type": "tuple"
+      }
+    ],
+    "name": "hashBoundParams",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "pure",
     "type": "function"
   },
   {

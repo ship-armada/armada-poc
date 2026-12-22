@@ -1,0 +1,10 @@
+{
+  "name": "@armada/pool-interface",
+  "version": "0.1.0-draft.1",
+  "private": true,
+  "description": "Published external interface of the Armada launch privacy pool: ABI, selectors, TypeScript types.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "files": ["abi", "src", "README.md"],
+  "license": "MIT"
+}

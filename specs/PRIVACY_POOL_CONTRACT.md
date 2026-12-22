@@ -4,6 +4,7 @@
 **Audience:** Implementer rewriting the privacy pool contract system from scratch (without access to any legacy or third-party unlicensed source)
 **Companion document:** `specs/CONTRACT_REWRITE_DEVIATIONS.md` (provenance & intentional-deviation register — the deviation register)
 **Scope:** the single-chain pool. The cross-chain (CCTP) design and the pause / withdraw-only hooks are archived at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`); sections that specified them are kept as one-line stubs so their numbers stay stable.
+**Launch target:** this document specifies the current (BN254) contract. The launch pool's external interface (BLS12-381, shielded fee notes, the Nitro owned path, keys fixed at deploy) is published in `contracts/privacy-pool/api/` and `pool-interface/` (#680); this specification is brought to it as K-4, K-7, K-8 and K-9 land.
 
 > **How this document was produced.** Every fact below is a *behavioral* fact extracted from Armada's own deployed-source tree (`contracts/privacy-pool/`), from Armada's circuit specification (`armada-circuits/docs/SPEC.md`, `docs/PRIMITIVES.md`), and from Armada's formal fee model (`armada-lean/ArmadaLean/Fee.lean`). Prose was written fresh from observed behavior. An implementer following this document should never need any other source.
 

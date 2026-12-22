@@ -16,9 +16,6 @@ interface IPrivacyPool {
     event AddToBlocklist(address indexed token);
     event RemoveFromBlocklist(address indexed token);
 
-    /// @notice Emitted when shield pause controller contract is set
-    event ShieldPauseContractSet(address indexed shieldPauseContract);
-
     /// @notice Emitted when the flat shield fee is set
     event ShieldFeeSet(uint120 feeBps);
 

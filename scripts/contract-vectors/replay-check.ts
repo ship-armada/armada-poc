@@ -288,16 +288,18 @@ async function main() {
     const signers = await ethers.getSigners();
     const [deployer, alice, bob, carol] = signers;
     console.log("genesis: deploying capture mocks + funding accounts...");
-    const mockPause = await deployMock(deployer, "MockShieldPauseController");
-    // The fee-module mock exists only in corpora captured while the pool had a
-    // fee module (v1); the v2 corpus has none since #683.
+    // The pause and fee-module mocks exist only in corpora captured while the pool
+    // had those hooks (v1); the v2 corpus has neither (#683, #684).
+    const mockPause = addressBook.MOCK_PAUSE
+      ? await deployMock(deployer, "MockShieldPauseController")
+      : null;
     const mockFee = addressBook.MOCK_FEE_MODULE
       ? await deployMock(deployer, "MockConfigurableFeeModule")
       : null;
     // v2 corpus extras (post-drift delta corpus, capture-v2.ts) deploy in the
     // SAME position as at capture time: registry mock and reentrancy token
-    // immediately after the pause (and any fee) mock, BEFORE funding (nonce
-    // order is load-bearing for address determinism).
+    // immediately after any pause and fee mocks, BEFORE funding (nonce order is
+    // load-bearing for address determinism).
     let evil: any;
     if (addressBook.MOCK_ADAPTER_REGISTRY) {
       const mockRegistry = await deployMock(deployer, "MockAdapterRegistry");
@@ -316,11 +318,11 @@ async function main() {
       }
     }
     if (
-      mockPause.address !== addressBook.MOCK_PAUSE ||
+      (mockPause !== null && mockPause.address !== addressBook.MOCK_PAUSE) ||
       (mockFee !== null && mockFee.address !== addressBook.MOCK_FEE_MODULE)
     ) {
       console.error("genesis: mock addresses diverge from the manifest addressBook —");
-      console.error(`  pause: ${mockPause.address} vs ${addressBook.MOCK_PAUSE}`);
+      if (mockPause !== null) console.error(`  pause: ${mockPause.address} vs ${addressBook.MOCK_PAUSE}`);
       if (mockFee !== null) console.error(`  fee:   ${mockFee.address} vs ${addressBook.MOCK_FEE_MODULE}`);
       console.error("  replay must start from a freshly booted fixturenet (see README).");
       process.exit(1);

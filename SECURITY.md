@@ -45,8 +45,8 @@ The protocol includes several emergency mechanisms, each with built-in accountab
 The SC shield pause is **disabled**: `MAX_PAUSE_DURATION` is zero, so a pause expires in the block it is made. Key properties:
 
 - **No effect:** `pauseShields()` still succeeds and emits `ShieldsPaused`, but shields are never actually paused by the SC
-- **Wind-down unaffected:** after wind-down the controller still reports shields paused and withdraw-only mode, so the pool accepts only unshields
-- **Unshields unaffected:** Withdrawals are never blocked by the SC
+- **Wind-down state:** after wind-down the controller reports shields paused and withdraw-only mode
+- **Pool unaffected:** the privacy pool does not read the controller; it has no pause, emergency pause or withdraw-only mode, so shields, private transfers and unshields are never blocked by it
 - **SC address:** Read live from ArmadaGovernor — SC ejection via denied veto is automatically reflected
 
 ### Security Council Veto
@@ -62,7 +62,8 @@ The SC can veto queued governance proposals. During the veto bootstrap (the 70 d
 An irreversible protocol shutdown mechanism. Three triggers: an Extended governance proposal; permissionless, once the wind-down deadline has passed with recognized revenue below the threshold; and the launch-team guardian, at any time, as a last resort against a captured governance (GOVERNANCE.md §Wind-Down). The guardian power is permanent until the launch team renounces it. On trigger:
 
 - Disables all new proposals — governance ends permanently
-- Pool enters **withdraw-only mode** — only unshields permitted
+- Commits the treasury to pro-rata ARM redemption
+- The privacy pool keeps operating normally: wind-down affects only the treasury
 - No post-wind-down SC emergency pause (the SC pause duration is zero)
 
 ## Incident Response Outline

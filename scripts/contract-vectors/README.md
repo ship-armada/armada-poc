@@ -33,8 +33,8 @@ cd armada-poc
 source config/local.env
 npm run compile
 npm run deploy:cctp:hub
-npm run deploy:governance      # provides pool treasury + ShieldPauseController
-npm run deploy:privacy-pool:hub
+npm run deploy:governance      # provides pool treasury + the timelock that owns the pool
+npm run deploy:privacy-pool:hub # ends by handing pool ownership to the timelock
 npm run deploy:gasless-wrapper:hub
 ```
 
@@ -153,6 +153,16 @@ sequence (no Aave mock or yield deploy). The four adapter-registry vectors went
 goes to the treasury. With fewer deployer transactions the treasury, the pool and the genesis mocks
 land at new addresses. The remaining 7 vectors record the pool with no fee-exempt caller.
 
+It was re-captured on 2026-12-22 for #684, which took the pause, emergency-pause and withdraw-only
+hooks out of the pool. The `MockShieldPauseController` genesis mock went (the archived design is at
+git tag `pre-launch-scope-cut`, see `ARCHIVED.md`), so the blocklist vectors use a fixed stand-in
+address, `BLOCKED_TOKEN` (`0x…B10C`): a blocked token's shield reverts in preimage validation
+before any token call, so no contract is needed there. The deploy hands the pool to the governance
+timelock, so the owner-only admin vectors (`v2-admin-add-to-blocklist`,
+`v2-admin-block-usdc-revert`, `v2-admin-remove-from-blocklist`) are sent from the impersonated
+`TIMELOCK` (`requiresImpersonation: "TIMELOCK"`). `MALICIOUS_TOKEN` lands at a new address, and
+shield gas drops by the removed pause check. The corpus still has 7 vectors.
+
 CI (`.github/workflows/ci.yml`, job `golden-vector-replay`) replays the full v2 corpus and, on a
 separate fresh fixturenet, one vector selected by `REPLAY_IDS` (`v2-shield-flat-fee`),
 on every PR. The v1 corpus is not
@@ -200,7 +210,7 @@ Each `<id>.json` records:
 |---|---|
 | `tx.calldata` | full calldata hex (+ `decodedCall` with named args) |
 | `setup` / `setupTxs` | human-readable prerequisites + executable setup txs (mock flag flips) |
-| `requiresImpersonation` | address-book label when the sender has no key (v1: HOOK_ROUTER handler calls) |
+| `requiresImpersonation` | address-book label when the sender has no key (v1: HOOK_ROUTER handler calls; v2: TIMELOCK for the owner-only admin vectors) |
 | `preState` / `postState` | spec §12 invariant reads: `treeNumber`, `nextLeafIndex`, `merkleRoot`, `lastEventBlock`, `rootHistory[...]`, `nullifiers[...]`, USDC balances of pool/users/treasury/relayer/wrapper, admin config slots |
 | `result.events` | ordered logs: address, topics, data, logIndex + decoded name/args |
 | `result.returnData` / `result.revert` | return data hex, or exact revert reason string / Panic code + raw data |
@@ -217,7 +227,8 @@ across deterministic fresh fixturenets).
 Compiled at capture time with the repo's bundled solc from inline sources
 (`lib/mock-contracts.ts`) — no files added to `contracts/`:
 
-- `MockShieldPauseController` — permissionless flags for
+- `MockShieldPauseController` (v1 corpus only; replay-check deploys it only when the address
+  book has `MOCK_PAUSE`) — permissionless flags for
   `shieldsPaused/withdrawOnlyMode/emergencyPaused`. The real
   `ShieldPauseController` is security-council gated and the council is
   unset on a bare fixturenet.
@@ -229,8 +240,8 @@ Compiled at capture time with the repo's bundled solc from inline sources
   address book has `MOCK_ADAPTER_REGISTRY`) — settable `authorizedAdapters` /
   `withdrawOnlyAdapters` flags for the archived registry-derived shield-fee exemption.
 
-The current v2 corpus's genesis deploys `MockShieldPauseController`, then `MaliciousReentrantToken`
-(a test contract under `contracts/test/`, not an inline mock); the order is load-bearing for address
+The current v2 corpus's genesis deploys only `MaliciousReentrantToken` (a test contract under
+`contracts/test/`, not an inline mock), before funding; the order is load-bearing for address
 determinism.
 
 ## Uncovered

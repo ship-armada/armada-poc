@@ -148,19 +148,32 @@ async function checkPrivacyPoolWiring(
   const poolAddr = hubPoolManifest.contracts.privacyPool;
   const pool = await ethers.getContractAt("PrivacyPool", poolAddr);
 
-  // Shield pause controller
-  if (govManifest?.contracts?.shieldPauseController) {
+  // Ownership: the governance timelock owns the pool once the deploy's two-step handoff completes
+  // (transferOwnership, then the timelock's acceptOwnership). A pending handoff means governance
+  // still has to execute acceptOwnership(); anything else leaves an EOA holding owner powers.
+  if (govManifest?.contracts?.timelockController) {
+    const timelockAddr = govManifest.contracts.timelockController.toLowerCase();
     try {
-      const pauseContract = await pool.shieldPauseContract();
-      if (pauseContract.toLowerCase() === govManifest.contracts.shieldPauseController.toLowerCase()) {
-        pass(GROUP, "ShieldPauseController linked");
+      const owner = (await pool.owner()).toLowerCase();
+      const pendingOwner = (await pool.pendingOwner()).toLowerCase();
+      if (owner === timelockAddr && pendingOwner === ethers.ZeroAddress) {
+        pass(GROUP, "Pool owned by governance timelock");
+      } else if (pendingOwner === timelockAddr) {
+        warn(GROUP, "Pool owned by governance timelock",
+          `Owner is ${owner}; pending owner is the timelock (governance must execute acceptOwnership())`);
       } else {
-        fail(GROUP, "ShieldPauseController linked",
-          `Expected ${govManifest.contracts.shieldPauseController}, got ${pauseContract}`);
+        fail(GROUP, "Pool owned by governance timelock",
+          `Owner is ${owner}, pending owner ${pendingOwner}; expected ${timelockAddr}`);
       }
     } catch {
-      fail(GROUP, "ShieldPauseController linked", "Error reading shieldPauseContract");
+      fail(GROUP, "Pool owned by governance timelock", "Error reading owner/pendingOwner");
     }
+  }
+
+  // Treasury: protocol fees go to the governance treasury (set once at initialize).
+  if (govManifest?.contracts?.treasury) {
+    await expectOnChain(GROUP, "Pool treasury == ArmadaTreasuryGov", () => pool.treasury(),
+      govManifest.contracts.treasury);
   }
 }
 

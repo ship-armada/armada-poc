@@ -8,7 +8,9 @@
 >
 > **The pool has no fee module (#683).** `ArmadaFeeModule` is not part of the current contracts, and the pool charges only its flat shield fee (§7.3 of the pool spec); its `integrator` argument is unused. The fee-module threats apply to the archived design at the same tag (see `ARCHIVED.md`): the Fee Module table, AD-05, the `ArmadaFeeModule` architecture bullet, Roles row and coverage row, gaps 5 and 6, and the remaining fee-module clauses (e.g. in AD-08). YD-09, YD-12 and YD-13 concern the archived vault's optional fee-module pointer.
 >
-> **The pool has no yield integration (#682).** `ArmadaYieldVault`, `ArmadaYieldAdapter`, `YieldAdaptParams`, `MockAaveSpoke` and the pool's `adapterRegistry` pointer are not part of the current contracts, and no shield is fee-exempt: every shield pays the flat shield fee. The yield, adapter and registry-privilege threats apply to the archived design at the same tag (see `ARCHIVED.md`): the Yield table, SH-06, AD-06, TA-03, the `ArmadaYieldAdapter` and `ArmadaYieldVault` architecture bullets, the Vault / adapter Roles row and coverage rows, gaps 7, 11, 12 and 13, the Aave half of gap 8, and the remaining yield clauses (e.g. in SH-05, AD-08, AD-09, TA-09, gap 2 and gap 14). The rest of the model describes the current single-chain pool.
+> **The pool has no yield integration (#682).** `ArmadaYieldVault`, `ArmadaYieldAdapter`, `YieldAdaptParams`, `MockAaveSpoke` and the pool's `adapterRegistry` pointer are not part of the current contracts, and no shield is fee-exempt: every shield pays the flat shield fee. The yield, adapter and registry-privilege threats apply to the archived design at the same tag (see `ARCHIVED.md`): the Yield table, SH-06, AD-06, TA-03, the `ArmadaYieldAdapter` and `ArmadaYieldVault` architecture bullets, the Vault / adapter Roles row and coverage rows, gaps 7, 11, 12 and 13, the Aave half of gap 8, and the remaining yield clauses (e.g. in SH-05, AD-08, AD-09, TA-09, gap 2 and gap 14).
+>
+> **The pool has no pause or wind-down hooks (#684).** The pool reads no `ShieldPauseController`: it has no shield pause, emergency pause or withdraw-only mode, and its owner has no pause power. A governance wind-down affects only the treasury; the pool keeps operating through and after it (`PrivacyPoolNoPause.t.sol`; `winddown_redemption_integration` "Wind-Down Leaves the Pool Operating"). The pause and withdraw-only threats apply to the archived design at the same tag (see `ARCHIVED.md`): SH-01, XC-13, XC-14, AD-04, YD-14, gaps 4 and 12, and the remaining pause and wind-down clauses (e.g. in XC-11, TA-08 and gap 3). The deploy hands pool ownership to the governance timelock with the two-step transfer (Roles, AD-09, gap 2). The rest of the model describes the current single-chain pool.
 
 Off-chain components (relayers, `@armada/sdk`, armada-interface, Circle CCTP, Aave, the circuits and their trusted setup, governance) appear only as trust assumptions (§ Trust Assumptions). The Launch 1 governance and crowdfund contracts are covered by `threat-model-governance-crowdfund.md`.
 
@@ -29,16 +31,16 @@ References name the contract and function, or the revert string, rather than lin
 - **ArmadaYieldAdapter:** `lendAndShield` / `redeemAndShield`; a fee-exempt shield caller through the adapter registry. Outputs are bound to the proof via `YieldAdaptParams`.
 - **ArmadaYieldVault:** intentionally non-standard ERC-4626 over an Aave V4 spoke (mocked locally by `MockAaveSpoke`). Shares are ayUSDC. Locks `LOCKED_SHARES` on first deposit (#365). Protocol yield fee measured from lifetime flows with a high-water mark.
 - **ArmadaFeeModule:** UUPS proxy. Shield fee = Armada take (base rate, volume tiers, custom terms) + integrator fee; yield fee rate; records USDC fees as revenue.
-- **Supplied by governance:** `ShieldPauseController` is a Launch 1 contract that is being replaced (#381 §3). The pool reads no adapter registry.
+- **Supplied by governance:** the governance timelock owns the pool. The pool reads no governance contract: no shield-pause controller and no adapter registry.
 
 ## Roles and Powers
 
 | Role | Holder today | Powers |
 |------|--------------|--------|
-| Pool owner | Deployer EOA on every network, until the governance handover (#381 §3) | Verifying keys; shield-pause controller; blocklist; flat shield fee (≤10%); two-step ownership transfer |
+| Pool owner | Governance timelock, after the deploy's two-step handoff (`deploy_privacy_pool.ts` step 11). On mainnet the handoff stays pending until governance executes `acceptOwnership()`, and the deployer EOA holds the powers until then | Verifying keys; blocklist; flat shield fee (≤10%); two-step ownership transfer |
 | Fee module owner | Deployer locally; Launch 1 timelock on non-local deploys | Rates within caps; `privacyPool` / `yieldVault` pointers; UUPS upgrade |
 | Vault / adapter owner | Deployer EOA on every network (#381 §3) | Vault: local yield fee (1–50%, only with no fee module), fee module pointer. Adapter: `privacyPool` pointer, `rescueTokens` |
-| Governance | Launch 1 timelock (being replaced) | Shield pause and wind-down |
+| Governance | armada-2 timelock | The pool owner powers above. Its wind-down is treasury-only and leaves the pool operating |
 | Relayers | Anyone | No on-chain privilege: gasless submission is permissionless |
 
 ---
@@ -151,7 +153,7 @@ None of these setters has a timelock. Each is safe only while the owner is trust
 | AD-06 | `setAdapterRegistry` | Grant fee-exempt shields to an arbitrary caller | Set-once, non-zero (#370) | adversarial "setAdapterRegistry is set-once — a second owner call reverts" | Mitigated |
 | AD-07 | `setDefaultFinalityThreshold` | Arbitrary outbound finality | Only 1000 or 2000 | adversarial invalid-threshold cases | Mitigated |
 | AD-08 | Ownership transfer | Typo loses admin; hijack | Two-step `transferOwnership` / `acceptOwnership`; no renounce (D-23). Vault, adapter and fee module are still one-step | `PrivacyPoolOwnership.t.sol` | Mechanism mitigated (#349); custody Open (#381) |
-| AD-09 | Deploy-time owners | Pool, vault and adapter stay with the deployer EOA on every network | `TODO(#381 §3)` in `deploy_privacy_pool.ts` | — | Open (#381 §3) |
+| AD-09 | Deploy-time owners | The pool stays with the deployer EOA if the timelock handoff never completes | `deploy_privacy_pool.ts` proposes the timelock and accepts for it locally (Anvil impersonation) and on testnets (`timelockCall`); otherwise governance must execute `acceptOwnership()`. `verify_deployment.ts` WARNs while the handoff is pending and FAILs on any other owner | `verify_deployment.ts` "Pool owned by governance timelock" | Procedure (mainnet acceptance by governance) |
 
 ---
 
@@ -191,7 +193,7 @@ None of these setters has a timelock. Each is safe only while the owner is trust
 ## Gaps and Recommendations
 
 1. **Trusted setup (#406).** Mainnet blocker: the verifying keys come from the dev ptau.
-2. **Owner key custody (#381 §3).** Every AD-* power sits with the deployer EOA (pool, vault, adapter). Several are custody-level: `setShieldPauseContract` can freeze exits. The handover design is #381 §3.
+2. **Owner key custody (#381 §3).** The deploy hands the pool's AD-* powers to the governance timelock with the two-step transfer; on mainnet the deployer EOA holds them until governance executes `acceptOwnership()`. `setVerificationKey` is custody-level (AD-01).
 3. **Undeliverable cross-chain messages (#607).** Shields after wind-down, unshields to a blacklisted recipient, and owner reconfiguration in flight all strand funds with no refund path.
 4. **Withdraw-only bypass (#620).** After wind-down, a transfer plus a 1-wei unshield still moves value privately (XC-13).
 5. **Fee module trust (#643, #644).** The pool validates and caps the module's split (#640), but the vault can't detach a broken module or clamp its rate, and upgrade hygiene is missing.

@@ -29,7 +29,7 @@ import {
   getPrivacyPoolDeploymentFile,
   isLocal,
 } from "../config/networks";
-import { createNonceManager, loadDeployment, saveDeployment } from "./deploy-utils";
+import { createNonceManager, loadDeployment, saveDeployment, timelockCall } from "./deploy-utils";
 
 // Load Poseidon bytecode for library deployment
 const poseidonBytecode = JSON.parse(
@@ -176,9 +176,8 @@ async function deployHub(): Promise<HubDeploymentInfo> {
     merkleModuleAddress,
     verifierModuleAddress,
     usdcAddress,
-    // TODO(#381 §3): the deployer stays owner until the new governance system exists. Hand ownership
-    // over with the two-step transfer (pool.transferOwnership(gov), then gov calls acceptOwnership(),
-    // #349) before a mainnet pool holds value.
+    // The deployer owns the pool only until step 11 hands it to the governance timelock: the
+    // verification keys and shield fee below are owner-only and are set first.
     deployer.address,
     treasuryAddress,
     nm.override()
@@ -222,10 +221,62 @@ async function deployHub(): Promise<HubDeploymentInfo> {
   const filename = getPrivacyPoolDeploymentFile("hub");
   saveDeployment(filename, deployment);
 
+  // 11. Hand ownership to the governance timelock (two-step transfer, #349). Runs after the
+  // manifest is saved so a failed acceptance never loses the deployed addresses.
+  console.log("\n11. Handing pool ownership to the governance timelock...");
+  await handOwnershipToTimelock(privacyPoolAddress, govDeployment?.contracts?.timelockController, nm);
+
   console.log("\n=== Hub Privacy Pool Deployment Complete ===");
   console.log(`Deployment saved to: deployments/${filename}`);
 
   return deployment;
+}
+
+/**
+ * Proposes the governance timelock as the pool's owner, then accepts as the timelock where the
+ * deployer can act for it: locally via Anvil impersonation, or on a testnet while the deployer
+ * still holds PROPOSER_ROLE + EXECUTOR_ROLE (timelockCall). Otherwise (mainnet, or a hardened run
+ * that renounced those roles) the transfer stays pending and governance must execute
+ * `acceptOwnership()` on the pool. Without a governance deploy, only a local pool may keep the
+ * deployer as owner.
+ */
+async function handOwnershipToTimelock(
+  poolAddress: string,
+  timelockAddress: string | undefined,
+  nm: Awaited<ReturnType<typeof createNonceManager>>,
+): Promise<void> {
+  if (!timelockAddress) {
+    if (isLocal()) {
+      console.log("   Warning: no governance deployment; the deployer stays owner (local only)");
+      return;
+    }
+    throw new Error("No governance timelock found. Deploy governance first: the timelock must own the pool.");
+  }
+
+  const privacyPool = await ethers.getContractAt("PrivacyPool", poolAddress);
+  if ((await privacyPool.owner()).toLowerCase() === timelockAddress.toLowerCase()) {
+    console.log(`   Already owned by the timelock (${timelockAddress})`);
+    return;
+  }
+  if ((await privacyPool.pendingOwner()).toLowerCase() !== timelockAddress.toLowerCase()) {
+    await (await privacyPool.transferOwnership(timelockAddress, nm.override())).wait();
+  }
+  console.log(`   Pending owner: ${timelockAddress}`);
+
+  const [deployer] = await ethers.getSigners();
+  const timelock = await ethers.getContractAt("TimelockController", timelockAddress);
+  const canActForTimelock = isLocal() || (
+    await timelock.hasRole(await timelock.PROPOSER_ROLE(), deployer.address) &&
+    await timelock.hasRole(await timelock.EXECUTOR_ROLE(), deployer.address)
+  );
+  if (!canActForTimelock) {
+    console.log("   The deployer cannot act for the timelock: governance must execute");
+    console.log(`   acceptOwnership() on ${poolAddress} to complete the handoff.`);
+    return;
+  }
+  const calldata = privacyPool.interface.encodeFunctionData("acceptOwnership");
+  await timelockCall(timelockAddress, poolAddress, calldata, "PrivacyPool.acceptOwnership()", nm);
+  console.log(`   Owner: ${await privacyPool.owner()}`);
 }
 
 async function main() {

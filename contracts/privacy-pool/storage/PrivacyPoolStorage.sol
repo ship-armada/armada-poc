@@ -44,7 +44,7 @@ abstract contract PrivacyPoolStorage {
     ///      custody (Shield/Transact) or proof/tree logic (Verifier/Merkle); a swappable module
     ///      would let the owner redirect funds or accept forged proofs, reintroducing the trust
     ///      assumption rejected in issue #55. Mutable configuration lives in the setters on
-    ///      PrivacyPool (fees, pause controller). NOTE: the VerifierModule contract is immutable, but its verification KEYS
+    ///      PrivacyPool (fees, token blocklist). NOTE: the VerifierModule contract is immutable, but its verification KEYS
     ///      remain owner-settable via setVerificationKey (needed for circuit/key upgrades) — that
     ///      key-custody risk depends on who owns the pool: #349 added a two-step ownership transfer,
     ///      and handing ownership to governance is tracked in #381. See .claude/ARCHITECTURE_NOTES.md.
@@ -167,10 +167,10 @@ abstract contract PrivacyPoolStorage {
     /// @notice Whether the contract has been initialized
     bool public initialized;
 
-    /// @notice Shield pause controller contract address (governance concern, external to pool)
-    /// @dev ShieldModule calls IShieldPauseController(shieldPauseContract).shieldsPaused()
-    ///      to check if shields are paused. When address(0), shields are never paused.
-    address public shieldPauseContract;
+    /// @dev DEPRECATED — the removed shield-pause controller pointer (#684): the pool has no pause,
+    ///      emergency-pause or withdraw-only mode. Inert slot, kept in this layout without a getter
+    ///      (removal tracked in #699); never read or written. Always the zero default.
+    address private _deprecatedShieldPauseContract;
 
     /// @dev DEPRECATED — the removed fee-module pointer (#683). Inert slot, kept in this layout
     ///      without a getter (removal tracked in #699); never read or written. Always the zero default.

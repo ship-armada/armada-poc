@@ -8,8 +8,7 @@
  *   Phase 1: CCTP config (hub only; records Circle's USDC address)
  *   Phase 2: Governance + Crowdfund (hub only)
  *   Phase 3: Privacy Pool (hub only) — must follow Phase 2 (needs treasury address from governance)
- *   Phase 4: Hub pool linking (shield-pause controller) — must follow Phases 2 and 3
- *   Phase 5: Gasless shield wrapper (hub only) — must follow Phase 3 (needs the privacy-pool
+ *   Phase 4: Gasless shield wrapper (hub only) — must follow Phase 3 (needs the privacy-pool
  *            address).
  *
  * Prerequisites:
@@ -21,7 +20,7 @@
  *   npx ts-node scripts/deploy_sepolia.ts [--phase N]
  *
  * Options:
- *   --phase N     Run only phase N (1-5)
+ *   --phase N     Run only phase N (1-4)
  */
 
 import { execSync } from "child_process";
@@ -114,24 +113,12 @@ async function main() {
     );
   }
 
-  // ========== Phase 4: Hub Pool Linking ==========
-  if (shouldRun(4)) {
-    console.log("\n" + "#".repeat(60));
-    console.log("  PHASE 4: Hub Pool Linking");
-    console.log("#".repeat(60));
-
-    run(
-      "npx hardhat run scripts/link_privacy_pool.ts --network sepoliaHub",
-      "Linking the Hub PrivacyPool"
-    );
-  }
-
-  // ========== Phase 5: Gasless Shield Wrapper ==========
+  // ========== Phase 4: Gasless Shield Wrapper ==========
   // Depends only on Phase 3 (privacy-pool address + USDC). The wrapper is permissionless: any
   // relayer may submit, and it stores no owner or relayer address.
-  if (shouldRun(5)) {
+  if (shouldRun(4)) {
     console.log("\n" + "#".repeat(60));
-    console.log("  PHASE 5: Gasless Shield Wrapper");
+    console.log("  PHASE 4: Gasless Shield Wrapper");
     console.log("#".repeat(60));
 
     run(

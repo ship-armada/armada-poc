@@ -61,3 +61,20 @@ Yield is out of the launch product (Nitro takes this role later). No shield is f
 
 `AdapterRegistry.sol` stays: armada-2 deployed it. The inert `privilegedShieldCallers`, `feeModule` and
 `adapterRegistry` slots are removed in #699. `lib/sdk/yield.ts` and the POC relayer's yield routes remain until #648 retires them.
+
+## Pause and wind-down hooks (#684)
+
+armada-2's wind-down affects only the treasury. The pool has no shield pause, emergency pause or
+withdraw-only mode, and keeps operating through and after wind-down. The deploy hands the pool to
+the governance timelock with the two-step ownership transfer.
+
+| Area | Archived |
+|---|---|
+| Pool surface | `setShieldPauseContract`, `ShieldPauseContractSet`, the `shieldPauseContract` getter (its slot stays, inert), the shield-pause check in `shield` and the emergency-pause and withdraw-only checks in `transact` |
+| Scripts | `scripts/link_privacy_pool.ts` (wired the pool to the pause controller), `npm run link`, `npm run link:sepolia`, the pool-linking phase of `scripts/deploy_sepolia.ts`, the pause-controller check of `scripts/verify_deployment.ts` |
+| Tests | Foundry `TransactModuleWindDown`; the withdraw-only cases of `test/winddown_redemption_integration.ts` (its pool block asserts the pool keeps operating) |
+| Golden vectors | the `MockShieldPauseController` genesis mock of the v2 corpus (its blocklist vectors use a fixed stand-in address) |
+
+`IShieldPauseController.sol` and `ShieldPauseController.sol` stay: armada-2 deployed the controller,
+and it keeps its own pause and wind-down state, which the pool does not read. The inert
+`shieldPauseContract` slot is removed in #699.

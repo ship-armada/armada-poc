@@ -11,7 +11,6 @@ import "../storage/PrivacyPoolStorage.sol";
 import "../interfaces/IShieldModule.sol";
 import "../interfaces/IMerkleModule.sol";
 import "../types/PoseidonLibs.sol";
-import "../../governance/IShieldPauseController.sol";
 
 /// @title ShieldModule
 /// @notice Entry-point logic for moving value into the pool's commitment tree
@@ -35,7 +34,6 @@ contract ShieldModule is PrivacyPoolStorage, IShieldModule {
     /// @param _shieldRequests Notes to shield, processed in order.
     // TODO(#683): K-4 adds a per-shield `integratorBps` and pays the integrator fee to the named integrator.
     function shield(ShieldRequest[] calldata _shieldRequests, address /* integrator */) external override onlyDelegatecall {
-        _requireShieldsNotPaused();
         uint256 numRequests = _shieldRequests.length;
         require(numRequests > 0, "ShieldModule: No requests");
 
@@ -183,15 +181,5 @@ contract ShieldModule is PrivacyPoolStorage, IShieldModule {
             return bytes32(uint256(uint160(_tokenData.tokenAddress)));
         }
         return bytes32(uint256(keccak256(abi.encode(_tokenData))) % SNARK_SCALAR_FIELD);
-    }
-
-    /// @notice Reverts if shields are currently paused. No-op if no pause contract is set.
-    function _requireShieldsNotPaused() internal view {
-        if (shieldPauseContract != address(0)) {
-            require(
-                !IShieldPauseController(shieldPauseContract).shieldsPaused(),
-                "ShieldModule: shields paused"
-            );
-        }
     }
 }

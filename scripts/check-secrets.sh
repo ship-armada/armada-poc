@@ -25,6 +25,9 @@ ALLOWED_FILES=(
   "specs/PRIVACY_POOL_CONTRACT.md"  # ZERO_VALUE constant + frozen event topic0 catalog (public consensus values)
   "specs/CONTRACT_REWRITE_DEVIATIONS.md"  # ZERO_VALUE constant + provenance register (public consensus values)
   "scripts/smoke_shield_sepolia.ts"  # Public Shield event topic0 constant (frozen ABI catalog value)
+  "pool-interface/src/generated/armadaPool.selectors.ts"  # Event topic0 hashes generated from the published pool ABI (#680)
+  "pool-interface/src/generated/armadaGaslessShield.selectors.ts"  # Event topic0 hashes generated from the published wrapper ABI (#680)
+  "test/pool_interface.ts"  # Pinned event topic0 hashes of the published pool ABI (#680)
 )
 
 # Directories whose entire contents are known non-secret data: captured differential test vectors

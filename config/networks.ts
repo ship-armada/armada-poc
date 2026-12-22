@@ -537,8 +537,6 @@ export function getNetworkConfig(): NetworkConfig {
       pollIntervalMs: numEnv("IRIS_POLL_INTERVAL_MS", 10000),
       pollTimeoutMs: numEnv("IRIS_POLL_TIMEOUT_MS", 600000),
     },
-    // Default 5,000,000 bps (50,000% APY) is intentionally high for local fast-forward testing.
-    // Sepolia overrides to 50,000 bps (500%). Production must set an appropriate value.
     timelockDelay: numEnv("TIMELOCK_DELAY", 172800),
     relayerPort: numEnv("RELAYER_PORT", 3001),
     ethUsdcPrice: numEnv("ETH_USDC_PRICE", 2000),

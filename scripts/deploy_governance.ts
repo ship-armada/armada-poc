@@ -245,6 +245,9 @@ async function main() {
   const revenueCounterAddress = await revenueCounterProxy.getAddress();
   recordProgress({ revenueCounter: revenueCounterAddress });
   console.log(`   RevenueCounter (proxy): ${revenueCounterAddress}`);
+  // TODO(#683): no fee collector is wired, so shield fees are not recognized as revenue. K-4 makes
+  // the pool the collector; wiring it is a timelock `RevenueCounter.setFeeCollector(pool)` call,
+  // which baselines at the pool's current cumulative total, so fees charged before it are never counted.
 
   // 7. Deploy RevenueLock (immutable — holds team + airdrop ARM)
   console.log("7. Deploying RevenueLock...");

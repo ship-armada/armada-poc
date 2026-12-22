@@ -29,7 +29,7 @@ import { createWallet, DEFAULT_ENCRYPTION_KEY } from '../../lib/sdk/wallet';
 import { initializeProver } from '../../lib/sdk/prover';
 import { createShieldRequest, generateShieldPrivateKey } from '../../lib/sdk/shield';
 import { loadNetworkIntoEngine, scanWalletBalances } from '../../lib/sdk/network';
-import { createPrivateTransfer, createUnshield, getSpendableBalance } from '../../lib/sdk/transfer';
+import { createPrivateTransfer, createUnshield } from '../../lib/sdk/transfer';
 import { getChainById, getRpcUrl } from '../../lib/sdk/chain-config';
 import { loadVerificationKeys, TESTING_ARTIFACT_CONFIGS } from '../../lib/artifacts';
 import { getNetworkConfig, isLocal } from '../../config/networks';
@@ -68,23 +68,6 @@ async function waitForTxos(
     await new Promise(r => setTimeout(r, 5000));
   }
   throw new Error(`${label}: expected ${minCount} UTXO(s) but tree sync didn't surface them within ${timeoutMs / 1000}s`);
-}
-
-/** Poll until the wallet's spendable balance of `tokenAddress` reaches at least `minAmount`. */
-async function waitForBalance(
-  walletId: string, chain: Chain, wallet: any, tokenAddress: string, minAmount: bigint, label: string, timeoutMs: number,
-): Promise<bigint> {
-  const start = Date.now();
-  let attempt = 0;
-  while (Date.now() - start < timeoutMs) {
-    await scanWalletBalances(walletId, chain);
-    const bal = await getSpendableBalance(wallet, chain, tokenAddress);
-    if (bal >= minAmount) return bal;
-    attempt += 1;
-    console.log(`  (scan ${attempt}: balance ${ethers.formatUnits(bal, 6)} < ${ethers.formatUnits(minAmount, 6)} — waiting…)`);
-    await new Promise(r => setTimeout(r, 5000));
-  }
-  throw new Error(`${label}: balance didn't reach ${ethers.formatUnits(minAmount, 6)} within ${timeoutMs / 1000}s`);
 }
 
 async function main() {

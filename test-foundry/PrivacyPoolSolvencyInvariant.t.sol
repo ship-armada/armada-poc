@@ -119,7 +119,7 @@ contract SolvencyHandler is Test {
         bytes32[] memory commitments = new bytes32[](2);
         commitments[0] = keccak256(abi.encode("out", _nonce, 0));
         commitments[1] = keccak256(abi.encode("out", _nonce, 1));
-        Transaction memory txn = _transaction(commitments, 2, UnshieldType.NONE, bytes32(0));
+        Transaction memory txn = _transaction(commitments, 2, UnshieldType.NONE);
 
         if (_transact(txn)) {
             _recordSpend(txn);
@@ -142,7 +142,7 @@ contract SolvencyHandler is Test {
             token: _erc20(note.token),
             value: value
         });
-        Transaction memory txn = _unshieldTransaction(note, preimage, bytes32(0));
+        Transaction memory txn = _unshieldTransaction(note, preimage);
 
         if (_transact(txn)) {
             _recordSpend(txn);
@@ -172,7 +172,7 @@ contract SolvencyHandler is Test {
             token: _erc20(note.token),
             value: value
         });
-        Transaction memory txn = _unshieldTransaction(note, honest, bytes32(0));
+        Transaction memory txn = _unshieldTransaction(note, honest);
         txn.unshieldPreimage.npk = bytes32(uint256(uint160(recipient)) + k * SNARK_SCALAR_FIELD);
 
         if (_transact(txn)) {
@@ -196,7 +196,7 @@ contract SolvencyHandler is Test {
             token: _erc20(note.token),
             value: value
         });
-        Transaction memory txn = _unshieldTransaction(note, preimage, bytes32(0));
+        Transaction memory txn = _unshieldTransaction(note, preimage);
         if (aliasPool) {
             txn.unshieldPreimage.npk = bytes32(uint256(uint160(address(pool))) + SNARK_SCALAR_FIELD);
         }
@@ -214,7 +214,7 @@ contract SolvencyHandler is Test {
         if (!_haveSpent) return;
         bytes32[] memory commitments = new bytes32[](1);
         commitments[0] = keccak256(abi.encode("double", _nonce, splitSeed));
-        Transaction memory txn = _transaction(commitments, 1, UnshieldType.NONE, bytes32(0));
+        Transaction memory txn = _transaction(commitments, 1, UnshieldType.NONE);
         txn.nullifiers[0] = _lastNullifier;
         // Same tree as the original spend: the handler never fills a tree, so this is tree 0.
 
@@ -245,8 +245,7 @@ contract SolvencyHandler is Test {
     function _transaction(
         bytes32[] memory commitments,
         uint256 ciphertextCount,
-        UnshieldType unshield,
-        bytes32 adaptParams
+        UnshieldType unshield
     ) internal returns (Transaction memory txn) {
         bytes32[] memory nullifiers = new bytes32[](1);
         nullifiers[0] = keccak256(abi.encode("nullifier", _nonce++));
@@ -256,15 +255,13 @@ contract SolvencyHandler is Test {
         txn.boundParams.treeNumber = uint16(pool.treeNumber());
         txn.boundParams.unshield = unshield;
         txn.boundParams.chainID = uint64(block.chainid);
-        txn.boundParams.adaptParams = adaptParams;
         txn.boundParams.commitmentCiphertext = new CommitmentCiphertext[](ciphertextCount);
     }
 
     /// @dev Unshield of `preimage` from `note`; a change commitment is added when value remains.
     function _unshieldTransaction(
         Note memory note,
-        CommitmentPreimage memory preimage,
-        bytes32 adaptParams
+        CommitmentPreimage memory preimage
     ) internal returns (Transaction memory) {
         bool change = preimage.value < note.value;
         bytes32[] memory commitments = new bytes32[](change ? 2 : 1);
@@ -274,7 +271,7 @@ contract SolvencyHandler is Test {
             bytes32(uint256(uint160(preimage.token.tokenAddress))),
             bytes32(uint256(preimage.value))
         ]);
-        Transaction memory txn = _transaction(commitments, commitments.length - 1, UnshieldType.NORMAL, adaptParams);
+        Transaction memory txn = _transaction(commitments, commitments.length - 1, UnshieldType.NORMAL);
         txn.unshieldPreimage = preimage;
         return txn;
     }
@@ -288,10 +285,6 @@ contract SolvencyHandler is Test {
             if (notes[i].token == token) return (true, i);
         }
         return (false, 0);
-    }
-
-    function _emptyCiphertext() internal pure returns (ShieldCiphertext memory) {
-        return ShieldCiphertext({encryptedBundle: [bytes32(0), bytes32(0), bytes32(0)], shieldKey: bytes32(0)});
     }
 
     function _transact(Transaction memory txn) internal returns (bool) {

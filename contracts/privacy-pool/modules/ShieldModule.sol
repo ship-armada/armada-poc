@@ -122,6 +122,10 @@ contract ShieldModule is PrivacyPoolStorage, IShieldModule {
         require(balanceAfter - balanceBefore == base, "ShieldModule: Transfer failed");
 
         // Pull the fee to the treasury
+        // TODO(#683): this fee is not recognized as revenue. No contract is RevenueCounter's fee
+        // collector, and the pool keeps no cumulative fee total. K-4 makes the pool the collector
+        // (`IFeeCollector.cumulativeFeesCollected()`); until then revenue only enters via the
+        // timelock's `RevenueCounter.addRevenue`.
         if (feeAmount > 0 && treasury != address(0)) {
             token.safeTransferFrom(msg.sender, treasury, feeAmount);
         }

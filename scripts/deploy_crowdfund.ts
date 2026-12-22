@@ -578,8 +578,8 @@ async function main() {
   //
   // ORDERING INVARIANT: in a hardened run this script must be the LAST one to perform
   // any timelock-only op. Step 16 below renounces the deployer's PROPOSER/EXECUTOR
-  // roles, so any later timelock-only wiring (e.g. RevenueCounter setFeeCollector, adapter
-  // authorizeAdapter in the shielded-pool deploy) would revert. The mainnet orchestrator
+  // roles, so any timelock-only wiring in a later script would revert (no later setup script
+  // performs one; a fee-collector wiring via RevenueCounter.setFeeCollector would be one). The mainnet orchestrator
   // enforces crowdfund-last ordering for hardened runs; do not harden a full multi-phase
   // deploy that wires the shielded pool after the crowdfund.
   const timelock = await ethers.getContractAt("TimelockController", timelockAddress);

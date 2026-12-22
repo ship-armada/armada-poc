@@ -5,7 +5,8 @@
 // Problem this exists for: `PrivacyPool: Verification key not set` reverts when a user
 // transact() proof has a (N, M) shape the deployer never registered. Adding new pairs at
 // runtime is owner-only but otherwise plumbing-free — VerifierModule.setVerificationKey
-// goes through the proxy's delegatecall surface, mutating the proxy's storage.
+// goes through the proxy's delegatecall surface, mutating the proxy's storage. The deploy hands
+// ownership to the governance timelock, so the calls go through it (see sendAsPoolOwner).
 //
 // Usage:
 //   VITE_NETWORK=local|sepolia npm run vkeys:register
@@ -21,12 +22,15 @@ import {
 import {
   createNonceManager,
   loadDeployment,
+  timelockCall,
 } from "./deploy-utils";
 import {
   getDeployEnv,
+  getGovernanceDeploymentFile,
   getPrivacyPoolDeploymentFile,
   isLocal,
 } from "../config/networks";
+import { sendAsPoolOwner } from "./pool-owner";
 
 async function main(): Promise<void> {
   const env = getDeployEnv();
@@ -80,23 +84,29 @@ async function main(): Promise<void> {
   // Nonce manager: explicit on testnet (Sepolia load-balanced RPCs drop stale-pending on
   // backend drift), no-op on local Anvil. Mirrors the pattern in deploy_privacy_pool.ts.
   const nm = await createNonceManager(signer);
+  // The deploy hands the pool to the governance timelock, so setVerificationKey is sent as
+  // whoever owns the pool: the signer directly, or the timelock (Anvil impersonation locally;
+  // schedule + execute on a testnet while the signer holds PROPOSER_ROLE + EXECUTOR_ROLE).
+  const timelockAddr: string | undefined =
+    loadDeployment(getGovernanceDeploymentFile())?.contracts?.timelockController;
 
   for (let i = 0; i < toRegister.length; i++) {
     const cfg = toRegister[i];
     const vkey = getVKey(cfg.nullifiers, cfg.commitments);
     const solidityVKey = formatVKeyForSolidity(vkey, cfg.nullifiers, cfg.commitments);
 
-    console.log(
-      `  [${i + 1}/${toRegister.length}] setVerificationKey(${cfg.nullifiers}, ${cfg.commitments})...`,
+    const description = `setVerificationKey(${cfg.nullifiers}, ${cfg.commitments})`;
+    console.log(`  [${i + 1}/${toRegister.length}] ${description}...`);
+    await sendAsPoolOwner(
+      privacyPoolAddr,
+      pool.interface.encodeFunctionData("setVerificationKey", [cfg.nullifiers, cfg.commitments, solidityVKey]),
+      description,
+      {
+        timelock: timelockAddr,
+        asTimelock: (target, calldata, desc) => timelockCall(timelockAddr!, target, calldata, desc, nm),
+        txOverrides: () => nm.override(),
+      },
     );
-    const tx = await pool.setVerificationKey(
-      cfg.nullifiers,
-      cfg.commitments,
-      solidityVKey,
-      nm.override(),
-    );
-    const receipt = await tx.wait();
-    console.log(`     tx ${receipt?.hash} mined in block ${receipt?.blockNumber}`);
   }
 
   console.log("\nDone.");

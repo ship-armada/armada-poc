@@ -1414,10 +1414,10 @@ describe("Wind-Down Leaves the Pool Operating", function () {
         unshield: 0, // UnshieldType.NONE — pure transfer
       });
 
-      // Should not revert with "withdraw only" (may succeed or fail on proof validation)
-      await expect(privacyPool.transact([tx])).to.not.be.revertedWith(
-        "TransactModule: withdraw only"
-      );
+      // WHY: the baseline for the post-wind-down twin: the transfer must actually land (nullifier
+      // spent), so a later difference after wind-down cannot hide behind a pre-existing revert.
+      await expect(privacyPool.transact([tx])).to.not.be.reverted;
+      expect(await privacyPool.nullifiers(0, nullifier)).to.equal(true);
     });
 
     it("unshield succeeds before wind-down", async function () {

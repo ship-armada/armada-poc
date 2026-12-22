@@ -172,11 +172,20 @@ abstract contract PrivacyPoolStorage {
     ///      to check if shields are paused. When address(0), shields are never paused.
     address public shieldPauseContract;
 
+    /// @dev DEPRECATED — the removed fee-module pointer (#683). Inert slot, kept in this layout
+    ///      without a getter (removal tracked in #699); never read or written. Always the zero default.
+    address private _deprecatedFeeModule;
+
     /// @notice Reentrancy guard status for the router's state-changing entry points.
     /// @dev 0 = NOT_ENTERED, 1 = ENTERED. 0-based so a fresh slot needs no constructor init and the
     ///      value lives in shared pool storage (per the "all pool state in PrivacyPoolStorage" rule).
     ///      Used by PrivacyPool's nonReentrant modifier on shield / transact.
     uint256 internal _reentrancyStatus;
+
+    /// @dev DEPRECATED — the removed yield-adapter registry pointer that granted fee-exempt shields
+    ///      (#682). Inert slot, kept in this layout without a getter (removal tracked in #699); never
+    ///      read or written. Always the zero default.
+    address private _deprecatedAdapterRegistry;
 
     /// @notice Owner proposed by `transferOwnership`, pending its `acceptOwnership` (issue #349).
     /// @dev address(0) when no transfer is pending. Ownership moves only when this address accepts,

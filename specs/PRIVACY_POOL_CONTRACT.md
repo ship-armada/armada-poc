@@ -219,11 +219,13 @@ Defined in `PrivacyPoolStorage` and inherited identically by the router and all 
 | 53 | 0 | 20 | `owner` | `address` | public |
 | 53 | 20 | 1 | `initialized` | `bool` | public |
 | 54 | 0 | 20 | `shieldPauseContract` | `address` | public |
-| 55 | 0 | 32 | `_reentrancyStatus` | `uint256` (0 = not entered) | internal (added post-drift, D-18) |
-| 56 | 0 | 20 | `pendingOwner` | `address` (proposed owner, `address(0)` if none) | public (added D-23, #349) |
-| 57–98 | — | — | `__gap` | `uint256[42]` | private (reserved) |
+| 55 | 0 | 20 | `_deprecatedFeeModule` | `address` (deprecated, always 0: fee module removed, #683) | private (no getter) |
+| 56 | 0 | 32 | `_reentrancyStatus` | `uint256` (0 = not entered) | internal (added post-drift, D-18) |
+| 57 | 0 | 20 | `_deprecatedAdapterRegistry` | `address` (deprecated, always 0: yield adapters removed, #682) | private (no getter) |
+| 58 | 0 | 20 | `pendingOwner` | `address` (proposed owner, `address(0)` if none) | public (added D-23, #349) |
+| 59–100 | — | — | `__gap` | `uint256[42]` | private (reserved) |
 
-Slot 8 (`privilegedShieldCallers`) is **retired but kept in this layout**: no shield is fee-exempt, the mapping is never read or written, and it is always the zero default. Removing it and the other inert slots (`unshieldFee`, `testingMode`) is tracked in #699.
+Slot 8 (`privilegedShieldCallers`) is **retired but kept in this layout**: no shield is fee-exempt, the mapping is never read or written, and it is always the zero default. Slots 55 and 57 (the former `feeModule` and `adapterRegistry` pointers) are retired the same way, but without getters, so the pool exposes no fee-module or registry surface. Removing these and the other inert slots (`unshieldFee`, `testingMode`) is tracked in #699.
 
 Rules for future changes within a deployment: append new variables immediately before `__gap` and shrink `__gap` accordingly; never reorder, remove, or change the type of an existing variable. Any other layout change needs a fresh deployment of the router and every module, since they share these slots.
 

@@ -1,3 +1,5 @@
+// ABOUTME: One-shot script: loads the 1-nullifier, 1-commitment verification key into a live hub
+// ABOUTME: PrivacyPool, sending the owner-only call as the pool's owner (deployer or governance timelock).
 /**
  * Load 1x1 Verification Key for Shielded Yield
  *
@@ -12,7 +14,10 @@
 import { ethers } from "hardhat";
 import * as fs from "fs";
 import * as path from "path";
-import { loadVerificationKeys } from "../lib/artifacts";
+import { formatVKeyForSolidity, getVKey } from "../lib/artifacts";
+import { getGovernanceDeploymentFile } from "../config/networks";
+import { createNonceManager, loadDeployment, timelockCall } from "./deploy-utils";
+import { sendAsPoolOwner } from "./pool-owner";
 
 async function main() {
   console.log("=== Loading 1x1 Verification Key for Shielded Yield ===\n");
@@ -43,7 +48,21 @@ async function main() {
   }
 
   console.log("Loading VK[1x1] (1 nullifier, 1 commitment) for lend/redeem...");
-  await loadVerificationKeys(privacyPool, [{ nullifiers: 1, commitments: 1 }], true);
+  // The deploy hands the pool to the governance timelock, so the call is sent as the pool's owner.
+  const nm = await createNonceManager(signer);
+  const timelockAddr: string | undefined =
+    loadDeployment(getGovernanceDeploymentFile())?.contracts?.timelockController;
+  const vkey = formatVKeyForSolidity(getVKey(1, 1), 1, 1);
+  await sendAsPoolOwner(
+    privacyPoolAddress,
+    privacyPool.interface.encodeFunctionData("setVerificationKey", [1, 1, vkey]),
+    "setVerificationKey(1, 1)",
+    {
+      timelock: timelockAddr,
+      asTimelock: (target, calldata, desc) => timelockCall(timelockAddr!, target, calldata, desc, nm),
+      txOverrides: () => nm.override(),
+    },
+  );
   console.log("\n✓ Done. Shielded lend and redeem should now work.");
 }
 

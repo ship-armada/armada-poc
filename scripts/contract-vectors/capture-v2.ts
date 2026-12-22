@@ -32,7 +32,6 @@ import * as path from "path";
 
 import { toHex, writeJSON } from "./lib/util";
 import { Recorder } from "./lib/recorder";
-import { deployMock } from "./lib/mock-contracts";
 import { erc20Token, initPoseidon, makeShieldRequest } from "./lib/builders";
 
 const OUT_DIR = process.env.CAPTURE_OUT_DIR
@@ -40,6 +39,7 @@ const OUT_DIR = process.env.CAPTURE_OUT_DIR
   : path.join(__dirname, "..", "..", "test-foundry", "fixtures", "contract-vectors-v2");
 
 const ONE_USDC = 1_000_000n;
+const BLOCKED_TOKEN_STANDIN = "0x000000000000000000000000000000000000B10C";
 
 const BALANCE_TRACKED = (book: Record<string, string>) =>
   (["POOL", "ALICE", "BOB", "CAROL", "TREASURY", "DEPLOYER"] as const)
@@ -64,6 +64,12 @@ async function main() {
     POOL: poolDeployment.contracts.privacyPool,
     VERIFIER_MODULE: poolDeployment.contracts.verifierModule,
     USDC: poolDeployment.cctp.usdc,
+    // The deploy hands the pool to the governance timelock (#684), so owner-only vectors are sent
+    // from it by impersonation (replay impersonates it too: requiresImpersonation).
+    TIMELOCK: govDeployment.contracts.timelockController,
+    // Stand-in token address for the blocklist vectors: a blocked token's shield reverts in
+    // preimage validation before any token call, so no contract is needed at this address.
+    BLOCKED_TOKEN: BLOCKED_TOKEN_STANDIN,
   };
 
   const pool = await ethers.getContractAt("PrivacyPool", book.POOL);
@@ -74,12 +80,10 @@ async function main() {
   await initPoseidon();
 
   // ── Capture-only mocks + funding (genesis; replay-check replicates exactly) ─
-  const mockPause = await deployMock(deployer, "MockShieldPauseController");
   const evilFactory = await ethers.getContractFactory("MaliciousReentrantToken");
   const evil = await evilFactory.deploy();
   await evil.waitForDeployment();
   const evilAddr = await evil.getAddress();
-  book.MOCK_PAUSE = mockPause.address;
   book.MALICIOUS_TOKEN = evilAddr;
 
   await (await usdc.mint(alice.address, 10_000n * ONE_USDC)).wait();
@@ -95,7 +99,7 @@ async function main() {
   const FUNDING_SETUP = [
     "MockUSDCV2 mints (ALICE 10_000, BOB 1_000, CAROL 1_000 USDC) + max approvals to POOL",
     "MaliciousReentrantToken mint(ALICE, 100) + approve(POOL, max)",
-    "Genesis mocks: MockShieldPauseController, MaliciousReentrantToken (deploy order is load-bearing for address determinism)",
+    "Genesis mock: MaliciousReentrantToken (deploy order is load-bearing for address determinism)",
   ];
 
   const recorder = new Recorder({
@@ -114,6 +118,13 @@ async function main() {
 
   const balances = () => BALANCE_TRACKED(book);
 
+  // Impersonated signers must go through a raw JSON-RPC provider: hardhat's account provider
+  // refuses to sign for addresses it holds no key for.
+  const rawProvider = new ethers.JsonRpcProvider(process.env.HUB_RPC || "http://localhost:8545");
+  await rawProvider.send("anvil_impersonateAccount", [book.TIMELOCK]);
+  await rawProvider.send("anvil_setBalance", [book.TIMELOCK, "0x56BC75E2D63100000"]);
+  const timelockSigner = await rawProvider.getSigner(book.TIMELOCK);
+
   const admin = async (
     id: string,
     description: string,
@@ -122,8 +133,9 @@ async function main() {
     opts: { expectRevert?: boolean; expectReason?: string; dependsOn?: string[]; postReads?: any[] } = {}
   ) => {
     await recorder.capture({
-      meta: { id, category: "admin", description, specRefs: ["§5.4"], dependsOn: opts.dependsOn ?? [] },
-      from: deployer, fromLabel: "DEPLOYER", to: book.POOL, toLabel: "POOL",
+      meta: { id, category: "admin", description, specRefs: ["§5.4"], dependsOn: opts.dependsOn ?? [],
+        requiresImpersonation: "TIMELOCK" },
+      from: timelockSigner, fromLabel: "TIMELOCK", to: book.POOL, toLabel: "POOL",
       calldata: poolIface.encodeFunctionData(fn, args),
       decodedCall: { function: fn, args },
       expectRevert: opts.expectRevert,
@@ -157,13 +169,13 @@ async function main() {
   // ═══ 2. Token blocklist (D-18) ═══
   await admin(
     "v2-admin-add-to-blocklist",
-    "Owner blocklists the MOCK_PAUSE address (standing in for a token). Emits AddToBlocklist; blocked tokens cannot be SHIELDED but existing notes stay exitable.",
-    "addToBlocklist", [[mockPause.address]],
+    "Owner (the timelock) blocklists the BLOCKED_TOKEN stand-in address. Emits AddToBlocklist; blocked tokens cannot be SHIELDED but existing notes stay exitable.",
+    "addToBlocklist", [[book.BLOCKED_TOKEN]],
     { dependsOn: [],
-      postReads: [{ key: `pool.tokenBlocklist[${mockPause.address}]`, read: () => pool.tokenBlocklist(mockPause.address) }] }
+      postReads: [{ key: `pool.tokenBlocklist[${book.BLOCKED_TOKEN}]`, read: () => pool.tokenBlocklist(book.BLOCKED_TOKEN) }] }
   );
   {
-    const req = makeShieldRequest("v2-shield-blocked-token-revert", erc20Token(mockPause.address), ONE_USDC);
+    const req = makeShieldRequest("v2-shield-blocked-token-revert", erc20Token(book.BLOCKED_TOKEN), ONE_USDC);
     await recorder.capture({
       meta: {
         id: "v2-shield-blocked-token-revert",
@@ -190,9 +202,9 @@ async function main() {
   await admin(
     "v2-admin-remove-from-blocklist",
     "Owner removes the block (idempotent cleanup; end state: blocklist empty).",
-    "removeFromBlocklist", [[mockPause.address]],
+    "removeFromBlocklist", [[book.BLOCKED_TOKEN]],
     { dependsOn: ["v2-shield-blocked-token-revert", "v2-admin-block-usdc-revert"],
-      postReads: [{ key: `pool.tokenBlocklist[${mockPause.address}]`, read: () => pool.tokenBlocklist(mockPause.address) }] }
+      postReads: [{ key: `pool.tokenBlocklist[${book.BLOCKED_TOKEN}]`, read: () => pool.tokenBlocklist(book.BLOCKED_TOKEN) }] }
   );
 
   // ═══ 3. Deployer-gated initialize (D-18) ═══
@@ -281,7 +293,7 @@ async function main() {
     addressBook: book,
     notes: [
       "Delta corpus for the post-drift behavior (main absorbed M0-era fixes after the v1 corpus): replay against the rewritten contracts is the post-drift equivalence gate.",
-      "Genesis deploy order is load-bearing: MockShieldPauseController, MaliciousReentrantToken, then funding/approvals (see replay-check.ts).",
+      "Genesis deploy order is load-bearing: MaliciousReentrantToken, then funding/approvals (see replay-check.ts).",
       "Replay requires the fixturenet booted with --timestamp <generatedAt unix> (EIP-2612-free corpus, but keep the harness invariant).",
     ],
     vectors: recorder.entries,

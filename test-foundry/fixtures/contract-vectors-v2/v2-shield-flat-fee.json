@@ -11,7 +11,7 @@
   "setup": [
     "MockUSDCV2 mints (ALICE 10_000, BOB 1_000, CAROL 1_000 USDC) + max approvals to POOL",
     "MaliciousReentrantToken mint(ALICE, 100) + approve(POOL, max)",
-    "Genesis mocks: MockShieldPauseController, MaliciousReentrantToken (deploy order is load-bearing for address determinism)"
+    "Genesis mock: MaliciousReentrantToken (deploy order is load-bearing for address determinism)"
   ],
   "requiresImpersonation": null,
   "setupTxs": [],
@@ -64,9 +64,9 @@
   },
   "result": {
     "status": 1,
-    "txHash": "0xb79bb15b5762fc5a571415b53df58128fd9cd52a6f8bf9bb4a25647cd16bfca2",
-    "blockNumber": 69,
-    "gasUsed": "0xd252c",
+    "txHash": "0x8975bbc9cf6caafa1db7caf3408b41c3db35114ea4082fa6323154a60f46a78a",
+    "blockNumber": 70,
+    "gasUsed": "0xd1c8d",
     "returnData": null,
     "revert": null,
     "events": [
@@ -120,7 +120,7 @@
     "pool.treeNumber": "0x0",
     "pool.nextLeafIndex": "0x1",
     "pool.merkleRoot": "0x2e626f587829ae78686ef42125a8e9d69484bf7ca46056e7ebb1183eb2153404",
-    "pool.lastEventBlock": "0x45",
+    "pool.lastEventBlock": "0x46",
     "usdc.balanceOf[POOL]": "0x12fa660",
     "usdc.balanceOf[ALICE]": "0x2540be400",
     "usdc.balanceOf[BOB]": "0x3a699d00",
@@ -145,9 +145,10 @@
       "POOL": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
       "VERIFIER_MODULE": "0xc6e7DF5E7b4f2A278906862b61205850344D4e7d",
       "USDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-      "MOCK_PAUSE": "0x5eb3Bc0a489C5A8288765d2336659EbCA68FCd00",
-      "MALICIOUS_TOKEN": "0x36C02dA8a0983159322a80FFE9F24b1acfF8B570"
+      "TIMELOCK": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+      "BLOCKED_TOKEN": "0x000000000000000000000000000000000000B10C",
+      "MALICIOUS_TOKEN": "0x809d550fca64d94Bd9F66E60752A544199cfAC3D"
     }
   },
-  "capturedAt": "2026-12-21T22:09:01.656Z"
+  "capturedAt": "2026-12-22T14:55:26.645Z"
 }

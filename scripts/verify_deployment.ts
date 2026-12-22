@@ -25,6 +25,8 @@ import { timelockBootstrapChecks, timelockUnexpectedRoleHolders } from "./verify
 import { governorBootstrapChecks } from "./verify-governor";
 import { initialStewardChecks } from "./initial-steward";
 import { proofEnforcementCheck } from "./verify-proof-check";
+import { poolOwnershipCheck } from "./verify-pool-ownership";
+import { resolvePoolTreasury, type PoolTreasury } from "./pool-owner";
 import { TESTING_ARTIFACT_CONFIGS } from "../lib/artifacts";
 import { LAUNCH2_GROUPS, resolveVerifyScope, verificationVerdict } from "./verify-scope";
 import {
@@ -148,19 +150,35 @@ async function checkPrivacyPoolWiring(
   const poolAddr = hubPoolManifest.contracts.privacyPool;
   const pool = await ethers.getContractAt("PrivacyPool", poolAddr);
 
-  // Shield pause controller
-  if (govManifest?.contracts?.shieldPauseController) {
+  // Ownership: the governance timelock owns the pool once the deploy's two-step handoff completes
+  // (transferOwnership, then the timelock's acceptOwnership), and the deployer can no longer act
+  // for that timelock.
+  if (govManifest?.contracts?.timelockController) {
     try {
-      const pauseContract = await pool.shieldPauseContract();
-      if (pauseContract.toLowerCase() === govManifest.contracts.shieldPauseController.toLowerCase()) {
-        pass(GROUP, "ShieldPauseController linked");
-      } else {
-        fail(GROUP, "ShieldPauseController linked",
-          `Expected ${govManifest.contracts.shieldPauseController}, got ${pauseContract}`);
-      }
+      results.push({ group: GROUP,
+        ...await poolOwnershipCheck(poolAddr, govManifest.contracts.timelockController, govManifest.deployer) });
     } catch {
-      fail(GROUP, "ShieldPauseController linked", "Error reading shieldPauseContract");
+      fail(GROUP, "Pool owned by governance timelock", "Error reading owner/pendingOwner/timelock roles");
     }
+  }
+
+  // Treasury: protocol fees go to the treasury set once at initialize, resolved the way the
+  // deploy resolves it (TREASURY_ADDRESS override, then the governance treasury, then the
+  // deployer on local).
+  let expectedTreasury: PoolTreasury | undefined;
+  try {
+    expectedTreasury = resolvePoolTreasury({
+      envTreasury: getNetworkConfig().treasuryAddress,
+      govTreasury: govManifest?.contracts?.treasury,
+      deployer: hubPoolManifest.deployer,
+      local: isLocal(),
+    });
+  } catch (error) {
+    fail(GROUP, "Pool treasury", (error as Error).message);
+  }
+  if (expectedTreasury) {
+    await expectOnChain(GROUP, `Pool treasury == ${expectedTreasury.source}`, () => pool.treasury(),
+      expectedTreasury.address);
   }
 }
 

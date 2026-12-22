@@ -469,8 +469,6 @@ async function main() {
   saveDeployment(outputFile, deployment);
   console.log(`\nDeployment saved to: deployments/${outputFile}`);
   console.log("\n=== Governance deployment complete ===");
-  console.log("\nPost-launch TODO:");
-  console.log("  1. Set shieldPauseContract on PrivacyPool (owner calls setShieldPauseContract)");
   console.log("\nNext deployment step: run deploy_crowdfund.ts to complete:")
   console.log("  - Crowdfund deployment + ARM distribution");
   console.log("  - Treasury outflow limits for USDC, ARM, and ETH (address(0))");

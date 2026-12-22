@@ -3,7 +3,7 @@
 **Status:** Phase 0 behavior specification
 **Audience:** Implementer rewriting the privacy pool contract system from scratch (without access to any legacy or third-party unlicensed source)
 **Companion document:** `specs/CONTRACT_REWRITE_DEVIATIONS.md` (provenance & intentional-deviation register — the deviation register)
-**Scope:** the single-chain pool. The cross-chain (CCTP) design is archived at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`); sections that specified it are kept as one-line stubs so their numbers stay stable.
+**Scope:** the single-chain pool. The cross-chain (CCTP) design and the pause / withdraw-only hooks are archived at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`); sections that specified them are kept as one-line stubs so their numbers stay stable.
 
 > **How this document was produced.** Every fact below is a *behavioral* fact extracted from Armada's own deployed-source tree (`contracts/privacy-pool/`), from Armada's circuit specification (`armada-circuits/docs/SPEC.md`, `docs/PRIMITIVES.md`), and from Armada's formal fee model (`armada-lean/ArmadaLean/Fee.lean`). Prose was written fresh from observed behavior. An implementer following this document should never need any other source.
 
@@ -24,7 +24,7 @@
 | `VerifierModule` | SNARK verification-key registry and proof verification logic | No |
 | `PrivacyPoolStorage` | Abstract base contract defining the **shared storage layout**; inherited by the router **and every module** so `delegatecall` reads/writes the router's slots correctly | Layout only |
 
-Out of scope for this document: the governance contracts. Their *interfaces* as consumed by this system are specified in §10. The fee-module and yield designs (including the fee-exempt shield path for registry-authorized yield adapters) are archived at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`).
+Out of scope for this document: the governance contracts. The pool reads no governance contract: governance acts on it only as its owner (§1.3). The pool has no pause, emergency pause or withdraw-only mode, and a governance wind-down does not change its behavior; the archived pause hooks are in `ARCHIVED.md`. The fee-module and yield designs (including the fee-exempt shield path for registry-authorized yield adapters) are archived at git tag `pre-launch-scope-cut` (see `ARCHIVED.md`).
 
 ### 1.2 Dispatch model
 
@@ -47,6 +47,8 @@ Out of scope for this document: the governance contracts. Their *interfaces* as 
 | Every module external function | `onlyDelegatecall` (reachable only through the router) |
 
 `owner` is a single `address` set at `initialize`. It moves by a two-step transfer (D-23, #349): the owner proposes with `transferOwnership(newOwner)` (recorded in `pendingOwner`; a new proposal replaces it, `address(0)` cancels), and ownership changes only when the proposed owner calls `acceptOwnership()`. There is **no** renounce function.
+
+The deploy (`scripts/deploy_privacy_pool.ts`) initializes with the deployer as owner, because the verification keys and the flat shield fee are owner-only and are set first, then hands the pool to the governance timelock: `transferOwnership(timelock)`, then the timelock's `acceptOwnership()`. Where the deployer cannot act for the timelock (mainnet, or a hardened run), the transfer stays pending until governance executes `acceptOwnership()` on the pool. Once K-8 moves the verification keys into bytecode, `initialize` can take the timelock as owner directly.
 
 ---
 
@@ -218,14 +220,14 @@ Defined in `PrivacyPoolStorage` and inherited identically by the router and all 
 | 52 | 0 | 32 | `lastEventBlock` | `uint256` | public |
 | 53 | 0 | 20 | `owner` | `address` | public |
 | 53 | 20 | 1 | `initialized` | `bool` | public |
-| 54 | 0 | 20 | `shieldPauseContract` | `address` | public |
+| 54 | 0 | 20 | `_deprecatedShieldPauseContract` | `address` (deprecated, always 0: pause hooks removed, #684) | private (no getter) |
 | 55 | 0 | 20 | `_deprecatedFeeModule` | `address` (deprecated, always 0: fee module removed, #683) | private (no getter) |
 | 56 | 0 | 32 | `_reentrancyStatus` | `uint256` (0 = not entered) | internal (added post-drift, D-18) |
 | 57 | 0 | 20 | `_deprecatedAdapterRegistry` | `address` (deprecated, always 0: yield adapters removed, #682) | private (no getter) |
 | 58 | 0 | 20 | `pendingOwner` | `address` (proposed owner, `address(0)` if none) | public (added D-23, #349) |
 | 59–100 | — | — | `__gap` | `uint256[42]` | private (reserved) |
 
-Slot 8 (`privilegedShieldCallers`) is **retired but kept in this layout**: no shield is fee-exempt, the mapping is never read or written, and it is always the zero default. Slots 55 and 57 (the former `feeModule` and `adapterRegistry` pointers) are retired the same way, but without getters, so the pool exposes no fee-module or registry surface. Removing these and the other inert slots (`unshieldFee`, `testingMode`) is tracked in #699.
+Slot 8 (`privilegedShieldCallers`) is **retired but kept in this layout**: no shield is fee-exempt, the mapping is never read or written, and it is always the zero default. Slots 54, 55 and 57 (the former `shieldPauseContract`, `feeModule` and `adapterRegistry` pointers) are retired the same way, but without getters, so the pool exposes no pause-controller, fee-module or registry surface. Removing these and the other inert slots (`unshieldFee`, `testingMode`) is tracked in #699.
 
 Rules for future changes within a deployment: append new variables immediately before `__gap` and shrink `__gap` accordingly; never reorder, remove, or change the type of an existing variable. Any other layout change needs a fresh deployment of the router and every module, since they share these slots.
 
@@ -275,7 +277,6 @@ All revert with `"PrivacyPool: Only owner"` unless `msg.sender == owner`.
 | `setShieldFee(uint120 feeBps)` | `0x47338389` | `require(feeBps <= MAX_SHIELD_FEE_BPS (1000 = 10%), "PrivacyPool: Fee too high")`; sets `shieldFee`, the flat fee charged on every shield (§7.3) | `ShieldFeeSet(feeBps)` (D-28) |
 | `addToBlocklist(address[])` | `0xf71a55f8` | sets `tokenBlocklist[t] = true`, skips already-blocked; reverts `"PrivacyPool: cannot block USDC"` on the core asset (so the owner's blocklist power can never stop USDC deposits, #369) | `AddToBlocklist(token)` per newly blocked token |
 | `removeFromBlocklist(address[])` | `0xab63e69c` | clears `tokenBlocklist[t]` | `RemoveFromBlocklist(token)` per newly unblocked token |
-| `setShieldPauseContract(address)` | `0x6960c7da` | sets `shieldPauseContract` (note: declared on the contract but absent from the router interface) | `ShieldPauseContractSet(addr)` |
 | `transferOwnership(address newOwner)` | `0xf2fde38b` | sets `pendingOwner = newOwner` (replaces a pending proposal; `address(0)` cancels); `owner` unchanged (D-23) | `OwnershipTransferStarted(owner, newOwner)` |
 | `acceptOwnership()` | `0x79ba5097` | **not owner-gated:** `require(msg.sender == pendingOwner, "PrivacyPool: not pending owner")`; `owner = msg.sender`, `pendingOwner = address(0)` (D-23) | `OwnershipTransferred(previousOwner, newOwner)` |
 
@@ -349,7 +350,7 @@ Module-private constant `BASIS_POINTS = 10000`. All externals are `onlyDelegatec
 
 `integrator` (zero address for none) is part of the ABI but unused: no integrator fee is charged or paid (§2.4).
 
-1. **Pause check:** if `shieldPauseContract != address(0)`, `require(!IShieldPauseController(shieldPauseContract).shieldsPaused(), "ShieldModule: shields paused")`.
+1. — (removed: the pool has no shield pause; see `ARCHIVED.md`)
 2. `require(requests.length > 0, "ShieldModule: No requests")`.
 3. For each request `i`, in order:
    a. **Validate preimage** (checks in this order):
@@ -385,7 +386,6 @@ Every pull of the pool's own balance is balance-delta checked: `balanceAfter - b
 
 - `_getFee(uint136 amount, bool isInclusive, uint120 feeBP)`: if `feeBP == 0` return `(amount, 0)`; inclusive → §2.4 flat formula; exclusive → dead code (**OQ-5**).
 - `_hashCommitment` / `_getTokenID`: §2.2 formulas.
-- `_requireShieldsNotPaused`: §7.1 step 1.
 
 ---
 
@@ -396,8 +396,8 @@ All externals are `onlyDelegatecall`.
 ### 8.1 `transact(Transaction[] calldata txs)` — selector `0xd8ae136a`
 
 1. `require(txs.length > 0, "TransactModule: No transactions")`.
-2. **Emergency pause:** if `shieldPauseContract != 0`, `require(!emergencyPaused(), "TransactModule: emergency paused")`.
-3. **Withdraw-only mode:** if `shieldPauseContract != 0` and `withdrawOnlyMode()` is true, every transaction must have `boundParams.unshield != NONE`, else revert `"TransactModule: withdraw only"`.
+2. — (removed: the pool has no emergency pause; see `ARCHIVED.md`)
+3. — (removed: the pool has no withdraw-only mode; see `ARCHIVED.md`)
 4. `commitmentsCount = Σ txs[i].boundParams.commitmentCiphertext.length` (note: ciphertext count, **not** `commitments.length` — for unshield transactions the unshield output is excluded).
 5. **First pass**, per transaction in order:
    a. `_validateTransaction` (§8.3); on failure revert `"TransactModule: " ++ reason`.
@@ -468,7 +468,6 @@ For each nullifier `n`: `require(!nullifiers[boundParams.treeNumber][n], "Transa
 
 | Dependency | Interface consumed | Behavioral assumptions |
 |---|---|---|
-| `IShieldPauseController` (`shieldPauseContract`) | `shieldsPaused()`, `withdrawOnlyMode()`, `emergencyPaused()` (all view) | `address(0)` disables all three checks. |
 | Poseidon libraries | `PoseidonT3.poseidon(bytes32[2])`, `PoseidonT4.poseidon(bytes32[3])` (pure) | Bytecode-generated circomlib-compatible Poseidon over BN254; must reproduce identical digests. |
 | `Snark` library | `verify(VerifyingKey, SnarkProof, uint256[] inputs) returns (bool)` | Groth16 over BN254 via `ecAdd`/`ecMul`/`ecPairing` precompiles; reverts `"Snark: Input > SNARK_SCALAR_FIELD"` if any input ≥ field; `ic` length must equal `inputs.length + 1`; returns the pairing-check boolean. |
 | `IERC20` + SafeERC20 | `transferFrom`, `transfer`, `balanceOf` | USDC (6-decimals, no fee-on-transfer) is the only token exercised end-to-end; arbitrary ERC20 shields are accepted by the code paths. |
@@ -483,7 +482,6 @@ For each nullifier `n`: `require(!nullifiers[boundParams.treeNumber][n], "Transa
 | `Transact(uint256 treeNumber, uint256 startPosition, bytes32[] hash, CommitmentCiphertext[] ciphertext)` | `0x56a618cda1e34057b7f849a5792f6c8587a2dbe11c83d0254e72cb3daffda7d1` | §8.1 — only when new commitments exist |
 | `Unshield(address to, TokenData token, uint256 amount, uint256 fee)` | `0xd93cf895c7d5b2cd7dc7a098b678b3089f37d91f48d9b83a0800a91cbdf05284` | §8.5 (`fee` always 0) |
 | `Nullified(uint16 treeNumber, bytes32[] nullifier)` | `0x781745c57906dc2f175fec80a9c691744c91c48a34a83672c41c2604774eb11f` | §8.4 — even for empty nullifier arrays |
-| `ShieldPauseContractSet(address indexed)` | `0xd944792a6be77df7bcf2b336a0c0af6fb2e715460c8f79e90264f4966fbc74c6` | §5.4 |
 | `ShieldFeeSet(uint120 feeBps)` | `0x6cee15266afce2d541339ee91ba942dce0986a356d0bbfb2d8eb2195ba9188db` | §5.4 (D-28) |
 | `VerifyingKeySet(uint256 nullifiers, uint256 commitments, VerifyingKey key)` | `0x3d09e10d1c966d01c4a2c14d0ac9af253486aa5e99b6cffe9019c4d43eb1fb23` | §9.1 |
 | `AddToBlocklist(address indexed token)` | `0x46742f555939247f80b50a8ca895a561933c48bc9a06ccb0c812e97ac723d33f` | §5.4 (post-drift, D-18) |

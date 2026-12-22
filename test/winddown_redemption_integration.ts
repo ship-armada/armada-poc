@@ -1076,10 +1076,9 @@ describe("Wind-Down & Redemption Integration", function () {
 });
 
 // ══════════════════════════════════════════════════════════════════════════
-// Wind-Down Pool Withdraw-Only Mode
-// Tests that the privacy pool enforces withdraw-only mode after wind-down:
-// shield() blocked, private transfer() blocked, unshield() always available.
-// Spec: §Wind-Down → Sequence step 3
+// Wind-Down Leaves the Pool Operating
+// armada-2's wind-down affects only the treasury, never the pool (#684): after wind-down,
+// shield(), private transfers and unshields all keep working.
 // ══════════════════════════════════════════════════════════════════════════
 
 const poseidonBytecode = JSON.parse(
@@ -1088,7 +1087,7 @@ const poseidonBytecode = JSON.parse(
 
 const SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 
-describe("Wind-Down Pool Withdraw-Only Mode", function () {
+describe("Wind-Down Leaves the Pool Operating", function () {
   // Governance stack
   let armToken: any;
   let timelockController: any;
@@ -1383,7 +1382,6 @@ describe("Wind-Down Pool Withdraw-Only Mode", function () {
 
     await loadVerificationKeys(privacyPool, TESTING_ARTIFACT_CONFIGS, false);
     await privacyPool.setSkipProofVerification(true);
-    await privacyPool.setShieldPauseContract(await shieldPauseController.getAddress());
 
     await mine(1);
   });
@@ -1416,10 +1414,10 @@ describe("Wind-Down Pool Withdraw-Only Mode", function () {
         unshield: 0, // UnshieldType.NONE — pure transfer
       });
 
-      // Should not revert with "withdraw only" (may succeed or fail on proof validation)
-      await expect(privacyPool.transact([tx])).to.not.be.revertedWith(
-        "TransactModule: withdraw only"
-      );
+      // WHY: the baseline for the post-wind-down twin: the transfer must actually land (nullifier
+      // spent), so a later difference after wind-down cannot hide behind a pre-existing revert.
+      await expect(privacyPool.transact([tx])).to.not.be.reverted;
+      expect(await privacyPool.nullifiers(0, nullifier)).to.equal(true);
     });
 
     it("unshield succeeds before wind-down", async function () {
@@ -1455,26 +1453,31 @@ describe("Wind-Down Pool Withdraw-Only Mode", function () {
   });
 
   // ═══════════════════════════════════════════════════════════════════
-  // Tests: Post-wind-down (withdraw-only mode)
+  // Tests: Post-wind-down (the pool keeps operating)
   // ═══════════════════════════════════════════════════════════════════
 
-  describe("Post-wind-down: withdraw-only mode", function () {
+  describe("Post-wind-down: the pool keeps operating", function () {
     before(async function () {
       await triggerWindDown();
+      // Governance's own controller reports withdraw-only; the pool has no hook that reads it.
+      expect(await shieldPauseController.shieldsPaused()).to.be.true;
     });
 
-    it("shield reverts after wind-down", async function () {
+    // WHY: the team decision (2026-12-17) is that wind-down is treasury-only. A pool that stopped
+    // accepting shields at wind-down would let a governance event freeze users' privacy.
+    it("shield succeeds after wind-down", async function () {
       const amount = ethers.parseUnits("100", 6);
       const usdcAddr = await hubUsdc.getAddress();
       await hubUsdc.mint(aliceAddress, amount);
       await hubUsdc.connect(alice).approve(privacyPoolAddress, amount);
 
-      await expect(
-        privacyPool.connect(alice).shield([makeShieldRequest(usdcAddr, amount)], ethers.ZeroAddress)
-      ).to.be.revertedWith("ShieldModule: shields paused");
+      const poolBefore = await hubUsdc.balanceOf(privacyPoolAddress);
+      await privacyPool.connect(alice).shield([makeShieldRequest(usdcAddr, amount)], ethers.ZeroAddress);
+      expect((await hubUsdc.balanceOf(privacyPoolAddress)) - poolBefore).to.equal(amount);
     });
 
-    it("pure private transfer reverts after wind-down", async function () {
+    // WHY: private transfers must not be gated on governance state either (no withdraw-only mode).
+    it("pure private transfer succeeds after wind-down", async function () {
       const root = await privacyPool.merkleRoot();
       const nullifier = ethers.keccak256(ethers.toUtf8Bytes("post-wd-transfer-null"));
       const commitment = ethers.keccak256(ethers.toUtf8Bytes("post-wd-transfer-commit"));
@@ -1486,12 +1489,12 @@ describe("Wind-Down Pool Withdraw-Only Mode", function () {
         unshield: 0, // UnshieldType.NONE — pure transfer
       });
 
-      await expect(privacyPool.transact([tx])).to.be.revertedWith(
-        "TransactModule: withdraw only"
-      );
+      await expect(privacyPool.transact([tx])).to.not.be.reverted;
+      expect(await privacyPool.nullifiers(0, nullifier)).to.equal(true);
     });
 
-    it("mixed batch (transfer + unshield) reverts after wind-down", async function () {
+    // WHY: a batch mixing a transfer and an unshield is ordinary pool use and stays allowed.
+    it("mixed batch (transfer + unshield) succeeds after wind-down", async function () {
       const root = await privacyPool.merkleRoot();
       const usdcAddr = await hubUsdc.getAddress();
       const recipientAddr = await bob.getAddress();
@@ -1519,11 +1522,12 @@ describe("Wind-Down Pool Withdraw-Only Mode", function () {
         unshield: 0,
       });
 
-      await expect(privacyPool.transact([unshieldTx, transferTx])).to.be.revertedWith(
-        "TransactModule: withdraw only"
-      );
+      const bobBefore = await hubUsdc.balanceOf(recipientAddr);
+      await privacyPool.transact([unshieldTx, transferTx]);
+      expect((await hubUsdc.balanceOf(recipientAddr)) - bobBefore).to.equal(unshieldAmount);
     });
 
+    // WHY: exits were always allowed; pinned here alongside the other operations.
     it("unshield succeeds after wind-down", async function () {
       const root = await privacyPool.merkleRoot();
       const usdcAddr = await hubUsdc.getAddress();

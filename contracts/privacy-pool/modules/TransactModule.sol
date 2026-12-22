@@ -12,7 +12,6 @@ import "../interfaces/ITransactModule.sol";
 import "../interfaces/IMerkleModule.sol";
 import "../interfaces/IVerifierModule.sol";
 import "../types/PoseidonLibs.sol";
-import "../../governance/IShieldPauseController.sol";
 
 /// @title TransactModule
 /// @notice Entry-point logic for spending pool notes (behavior spec section 8).
@@ -31,19 +30,11 @@ contract TransactModule is PrivacyPoolStorage, ITransactModule {
     /// @dev Ordering is pinned by spec section 8.1: validate and nullify every transaction
     ///      FIRST, pay out unshields only after all nullifiers are marked, then insert the
     ///      accumulated commitments as one tree batch. The `Transact` event carries the
-    ///      PRE-insertion tree position (rollover-aware, spec §5.5). An emergency pause blocks everything;
-    ///      withdraw-only mode blocks pure transfers while letting unshields through.
+    ///      PRE-insertion tree position (rollover-aware, spec §5.5). Nothing can pause transfers
+    ///      or unshields.
     /// @param _transactions Transactions to process, in order. The batch is atomic.
     function transact(Transaction[] calldata _transactions) external override onlyDelegatecall {
         require(_transactions.length > 0, "TransactModule: No transactions");
-
-        // Emergency pause blocks ALL operations including unshields — the only scenario
-        // in which unshields can be paused.
-        _requireNotEmergencyPaused();
-
-        // Withdraw-only mode blocks pure private transfers; unshield transactions are
-        // always allowed so users can exit.
-        _requireNotWithdrawOnly(_transactions);
 
         // Total new commitments across the batch, excluding unshield outputs
         uint256 commitmentsCount = _sumCommitments(_transactions);
@@ -280,32 +271,5 @@ contract TransactModule is PrivacyPoolStorage, ITransactModule {
             return bytes32(uint256(uint160(_tokenData.tokenAddress)));
         }
         return bytes32(uint256(keccak256(abi.encode(_tokenData))) % SNARK_SCALAR_FIELD);
-    }
-
-    /// @notice Reverts while the emergency pause is active. No-op if no pause contract is
-    ///         set or the emergency window is not open. This is the only check that can
-    ///         block unshields: the post-wind-down emergency pause, if the wired controller
-    ///         enables one (Launch 1's ShieldPauseController has it disabled, #589).
-    function _requireNotEmergencyPaused() internal view {
-        if (shieldPauseContract == address(0)) return;
-        require(
-            !IShieldPauseController(shieldPauseContract).emergencyPaused(),
-            "TransactModule: emergency paused"
-        );
-    }
-
-    /// @notice Reverts if the pool is in withdraw-only mode and any transaction in the
-    ///         batch is a pure transfer (no unshield output). No-op if no pause contract
-    ///         is set or withdraw-only mode is inactive.
-    function _requireNotWithdrawOnly(Transaction[] calldata _transactions) internal view {
-        if (shieldPauseContract == address(0)) return;
-        if (!IShieldPauseController(shieldPauseContract).withdrawOnlyMode()) return;
-
-        for (uint256 i = 0; i < _transactions.length; i++) {
-            require(
-                _transactions[i].boundParams.unshield != UnshieldType.NONE,
-                "TransactModule: withdraw only"
-            );
-        }
     }
 }

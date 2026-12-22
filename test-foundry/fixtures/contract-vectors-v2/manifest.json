@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "generatedAt": "2026-12-21T22:09:09.669Z",
+  "generatedAt": "2026-12-22T14:55:43.638Z",
   "generator": "scripts/contract-vectors/capture-v2.ts",
   "network": {
     "name": "local fixturenet (Anvil hub chain)",
@@ -29,12 +29,13 @@
     "POOL": "0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44",
     "VERIFIER_MODULE": "0xc6e7DF5E7b4f2A278906862b61205850344D4e7d",
     "USDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-    "MOCK_PAUSE": "0x5eb3Bc0a489C5A8288765d2336659EbCA68FCd00",
-    "MALICIOUS_TOKEN": "0x36C02dA8a0983159322a80FFE9F24b1acfF8B570"
+    "TIMELOCK": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "BLOCKED_TOKEN": "0x000000000000000000000000000000000000B10C",
+    "MALICIOUS_TOKEN": "0x809d550fca64d94Bd9F66E60752A544199cfAC3D"
   },
   "notes": [
     "Delta corpus for the post-drift behavior (main absorbed M0-era fixes after the v1 corpus): replay against the rewritten contracts is the post-drift equivalence gate.",
-    "Genesis deploy order is load-bearing: MockShieldPauseController, MaliciousReentrantToken, then funding/approvals (see replay-check.ts).",
+    "Genesis deploy order is load-bearing: MaliciousReentrantToken, then funding/approvals (see replay-check.ts).",
     "Replay requires the fixturenet booted with --timestamp <generatedAt unix> (EIP-2612-free corpus, but keep the harness invariant)."
   ],
   "vectors": [
@@ -54,7 +55,7 @@
       "dependsOn": [],
       "proofsBypassed": false,
       "outcome": "success",
-      "description": "Owner blocklists the MOCK_PAUSE address (standing in for a token). Emits AddToBlocklist; blocked tokens cannot be SHIELDED but existing notes stay exitable."
+      "description": "Owner (the timelock) blocklists the BLOCKED_TOKEN stand-in address. Emits AddToBlocklist; blocked tokens cannot be SHIELDED but existing notes stay exitable."
     },
     {
       "id": "v2-shield-blocked-token-revert",

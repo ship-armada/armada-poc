@@ -6,6 +6,8 @@ Armada combines a Railgun-style ZK shielded pool with Circle's CCTP V2 for cross
 
 **Status:** Actively transitioning from POC to production. Code quality expectations are rising — no new shortcuts, but existing POC-era shortcuts are known and tracked (see Known POC Shortcuts below).
 
+**The BN254/Groth16 pool will not launch on mainnet (#662, decided 2026-12-06).**
+
 For detailed architecture, see @.claude/ARCHITECTURE_NOTES.md
 
 ## Technology Stack
@@ -153,16 +155,12 @@ The `--legacy-peer-deps` flag is required. Do not remove it or switch to `--forc
 ## Deployment Order Matters
 
 Contracts must be deployed in this order (the `npm run setup` script handles this):
-1. CCTP contracts (all chains)
-2. Aave mock (hub only)
-3. Governance (hub only) — must precede PrivacyPool (treasury address) and Yield (adapter registry)
-4. PrivacyPool modules (all chains)
-5. Gasless-shield wrapper (all chains) — permit-based gasless shield path
-6. Yield contracts (hub only)
-7. Pool linking (hub — connects clients to hub, authorizes adapter in governance registry)
-8. Fee module (hub only) — wires into PrivacyPool + YieldVault; timelock calls use Anvil impersonation locally
-9. Faucets (all chains)
-10. Crowdfund (hub only)
+1. CCTP config (hub) — records the USDC address
+2. Governance (hub) — must precede PrivacyPool (treasury address, and the timelock that takes pool ownership)
+3. PrivacyPool modules (hub) — ends by handing pool ownership to the governance timelock (Anvil impersonation locally)
+4. Gasless-shield wrapper (hub) — permit-based gasless shield path
+5. Faucets
+6. Crowdfund (hub)
 
 If you need to redeploy a single component, understand its dependencies first.
 
